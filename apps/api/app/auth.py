@@ -100,8 +100,15 @@ def get_current_user(
                 response.raise_for_status()
                 remote = response.json()
                 email = (remote.get("email") or "").strip().lower()
-                if email and (remote.get("email_confirmed_at") or remote.get("confirmed_at")) and remote.get("id"):
-                    user = _sync_external_user(db, remote, email, "supabase", remote["id"])
+                if email and remote.get("id"):
+                    user = _sync_external_user(
+                        db,
+                        remote,
+                        email,
+                        "supabase",
+                        remote["id"],
+                        verified=bool(remote.get("email_confirmed_at") or remote.get("confirmed_at")),
+                    )
                     if user:
                         _cache_remote_user(credentials.credentials, user)
                         return user
@@ -117,8 +124,15 @@ def get_current_user(
                 response.raise_for_status()
                 remote = response.json()
                 email = (remote.get("email") or "").strip().lower()
-                if email and remote.get("email_verified") is True and remote.get("sub"):
-                    user = _sync_external_user(db, remote, email, "auth0", remote["sub"])
+                if email and remote.get("sub"):
+                    user = _sync_external_user(
+                        db,
+                        remote,
+                        email,
+                        "auth0",
+                        remote["sub"],
+                        verified=remote.get("email_verified") is True,
+                    )
                     if user:
                         _cache_remote_user(credentials.credentials, user)
                         return user
@@ -127,11 +141,22 @@ def get_current_user(
     raise HTTPException(401, "Session invalide ou révoquée.", headers={"WWW-Authenticate": "Bearer"})
 
 
-def _sync_external_user(db: Session, remote: dict, email: str, provider: str, subject: str) -> User | None:
+def _sync_external_user(
+    db: Session,
+    remote: dict,
+    email: str,
+    provider: str,
+    subject: str,
+    verified: bool,
+) -> User | None:
     user = db.query(User).filter(
         User.external_provider == provider,
         User.external_subject == subject,
     ).first()
+    if user and not user.is_active:
+        return None
+    if not user and not verified:
+        return None
     if not user:
         user = db.query(User).filter(User.email == email).first()
         if user and (user.external_provider or user.external_subject):
@@ -139,7 +164,7 @@ def _sync_external_user(db: Session, remote: dict, email: str, provider: str, su
         if not user:
             user = User(
                 email=email,
-                full_name=remote.get("user_metadata", {}).get("full_name")
+                full_name=(remote.get("user_metadata") or {}).get("full_name")
                 or remote.get("name")
                 or remote.get("nickname")
                 or email,
