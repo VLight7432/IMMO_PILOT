@@ -100,11 +100,12 @@ type ServiceRequest = { id: number; property_id: number; lease_id: number; title
 type PortalOverviewWithRole = PortalOverview & { role?: "owner" | "tenant" };
 type GuidedAction = { title: string; detail: string; section: string; priority: "high" | "normal" };
 const API = import.meta.env.VITE_API_URL || "http://localhost:8001";
+const assetUrl = (path: string) => `${import.meta.env.BASE_URL}${path}`;
 const stripePlanImages: Record<string, string> = {
-  PUBLIC: "/offer-public.jpg",
-  BUSINESS: "/offer-business.jpg",
-  HOME: "/offer-home.jpg",
-  AGENCY: "/offer-business.jpg"
+  PUBLIC: assetUrl("offer-public.jpg"),
+  BUSINESS: assetUrl("offer-business.jpg"),
+  HOME: assetUrl("offer-home.jpg"),
+  AGENCY: assetUrl("offer-business.jpg")
 };
 const translations: Record<Language, Record<string, string>> = {
   fr: {
@@ -1688,7 +1689,7 @@ export default function App() {
           {section === "properties" && <section className="panel standalone-panel">
             <div className="panel-head"><div><span className="eyebrow">{t("propertySection")}</span><h3>{t("propertySection")}</h3></div><span className="count">{filteredProperties.length}/{properties.length} {t("assets")}</span><button className="primary-button" onClick={() => setSection("new-property")}>{t("addProperty")}</button></div>
             <div className="property-filters"><input placeholder="Rechercher un bien, une ville…" value={propertySearch} onChange={event => setPropertySearch(event.target.value)} /><select value={propertyTypeFilter} onChange={event => setPropertyTypeFilter(event.target.value)}><option value="all">Tous les types</option>{propertyTypes.map(type => <option key={type} value={type}>{type}</option>)}</select><select value={propertyStatusFilter} onChange={event => setPropertyStatusFilter(event.target.value)}><option value="all">Tous les statuts</option><option value="occupied">Occupé</option><option value="vacant">Vacant</option><option value="archived">Archivé</option></select></div>
-            <div className="asset-grid">{filteredProperties.map(p => <article className="asset-card" key={p.id}><img className="asset-photo" src={p.property_type.toLowerCase().includes("logement") ? "/offer-home.jpg" : brand === "PUBLIC" ? "/offer-public.jpg" : "/offer-business.jpg"} alt="" loading="lazy" /><div className="asset-card-top"><div className="property-icon">⌂</div><span className={`status-badge ${p.status.toLowerCase() === "vacant" ? "vacant" : p.status.toLowerCase() === "archived" ? "archived" : ""}`}>{p.status}</span></div><h4>{p.name}</h4><p>{p.property_type} · {[p.address, p.city].filter(Boolean).join(", ") || "Adresse non renseignée"}</p><div className="asset-card-meta"><span><strong>{p.surface_m2.toLocaleString("fr-FR")}</strong> m²</span><span>{p.estimated_value ? money.format(p.estimated_value) : "Valeur non renseignée"}</span></div><div className="asset-card-actions"><button className="secondary-button" type="button" onClick={() => openPropertyEditor(p)}>Modifier</button><button className="secondary-button" type="button" onClick={() => { setMapPropertyId(p.id); setSection("map"); }}>Carte</button><button className="secondary-button" type="button" onClick={() => setSection("expenses")}>Dépenses</button></div></article>)}</div>
+            <div className="asset-grid">{filteredProperties.map(p => <article className="asset-card" key={p.id}><img className="asset-photo" src={assetUrl(p.property_type.toLowerCase().includes("logement") ? "offer-home.jpg" : brand === "PUBLIC" ? "offer-public.jpg" : "offer-business.jpg")} alt="" loading="lazy" /><div className="asset-card-top"><div className="property-icon">⌂</div><span className={`status-badge ${p.status.toLowerCase() === "vacant" ? "vacant" : p.status.toLowerCase() === "archived" ? "archived" : ""}`}>{p.status}</span></div><h4>{p.name}</h4><p>{p.property_type} · {[p.address, p.city].filter(Boolean).join(", ") || "Adresse non renseignée"}</p><div className="asset-card-meta"><span><strong>{p.surface_m2.toLocaleString("fr-FR")}</strong> m²</span><span>{p.estimated_value ? money.format(p.estimated_value) : "Valeur non renseignée"}</span></div><div className="asset-card-actions"><button className="secondary-button" type="button" onClick={() => openPropertyEditor(p)}>Modifier</button><button className="secondary-button" type="button" onClick={() => { setMapPropertyId(p.id); setSection("map"); }}>Carte</button><button className="secondary-button" type="button" onClick={() => setSection("expenses")}>Dépenses</button></div></article>)}</div>
           </section>}
 
           {section === "map" && <section className="panel standalone-panel">
@@ -1952,7 +1953,7 @@ export default function App() {
             <div className="stripe-product-grid">{stripePlans.filter(plan => plan.brand === brand).map(plan => {
               const isCurrent = entitlements?.plan === plan.plan || subscription?.plan === plan.plan;
               const unavailable = plan.custom || !plan.price_id;
-              return <article className={`stripe-product-card ${isCurrent ? "current-plan" : ""}`} key={plan.plan}><img src={stripePlanImages[plan.brand.toUpperCase()] || "/offer-business.jpg"} alt="" loading="lazy" /><div className="stripe-product-shade"></div><div className="stripe-product-copy"><div className="subscription-plan-labels"><small>{plan.brand}</small>{isCurrent && <b>Plan actuel</b>}</div><strong>{plan.name}</strong><span className="subscription-price">{plan.display_price}</span><ul className="stripe-feature-list">{(plan.features || []).map(feature => <li key={feature}>{feature}</li>)}</ul>{plan.limitations?.length ? <div className="subscription-card-note">{plan.limitations[0]}</div> : null}<button className="primary-button" disabled={unavailable || Boolean(billingLoadingPlan)} onClick={() => startCheckout(plan.price_id, plan.plan)}>{billingLoadingPlan === plan.plan ? "Ouverture du paiement…" : plan.custom ? "Nous contacter" : plan.price_id ? (isCurrent ? "Gérer cette offre" : "Choisir cette offre") : "Configuration Stripe requise"}</button></div></article>;
+              return <article className={`stripe-product-card ${isCurrent ? "current-plan" : ""}`} key={plan.plan}><img src={stripePlanImages[plan.brand.toUpperCase()] || assetUrl("offer-business.jpg")} alt="" loading="lazy" /><div className="stripe-product-shade"></div><div className="stripe-product-copy"><div className="subscription-plan-labels"><small>{plan.brand}</small>{isCurrent && <b>Plan actuel</b>}</div><strong>{plan.name}</strong><span className="subscription-price">{plan.display_price}</span><ul className="stripe-feature-list">{(plan.features || []).map(feature => <li key={feature}>{feature}</li>)}</ul>{plan.limitations?.length ? <div className="subscription-card-note">{plan.limitations[0]}</div> : null}<button className="primary-button" disabled={unavailable || Boolean(billingLoadingPlan)} onClick={() => startCheckout(plan.price_id, plan.plan)}>{billingLoadingPlan === plan.plan ? "Ouverture du paiement…" : plan.custom ? "Nous contacter" : plan.price_id ? (isCurrent ? "Gérer cette offre" : "Choisir cette offre") : "Configuration Stripe requise"}</button></div></article>;
             })}</div>
             <p className="analysis-note">Les offres sans identifiant Stripe sont présentées à titre informatif. Aucun changement de plan n’est enregistré localement sans confirmation du fournisseur de paiement.</p>
           </section>}
@@ -2138,7 +2139,7 @@ function AuthScreen({
       </div>
       <div className="landing-visual">
         <div className="landing-orbit landing-orbit-one"></div><div className="landing-orbit landing-orbit-two"></div>
-        <img src="/offer-business.jpg" alt="Gestion immobilière avec IMMO-PILOT" />
+        <img src={assetUrl("offer-business.jpg")} alt="Gestion immobilière avec IMMO-PILOT" />
         <div className="landing-floating-card landing-floating-card-top"><span className="landing-card-icon">↗</span><div><strong>+18%</strong><small>de visibilité portefeuille</small></div></div>
         <div className="landing-floating-card landing-floating-card-bottom"><span className="status-dot"></span><div><strong>Opérationnel</strong><small>Vos indicateurs sont prêts</small></div></div>
       </div>
@@ -2148,10 +2149,10 @@ function AuthScreen({
       <div className="landing-section-heading"><div><span className="eyebrow">UNE PLATEFORME · QUATRE EXPÉRIENCES</span><h2>Un espace adapté à votre réalité immobilière.</h2></div><p>Commencez avec l’offre qui correspond à votre portefeuille et évoluez sans changer d’outil.</p></div>
       <div className="landing-offer-grid">
         {[
-          ["PUBLIC", "Patrimoine public", "Piloter les bâtiments, les dépenses et la performance des équipements.", "/offer-public.jpg"],
-          ["BUSINESS", "Immobilier d’entreprise", "Consolider les sites, les coûts, la maintenance et les engagements.", "/offer-business.jpg"],
-          ["HOME", "Patrimoine privé", "Comprendre le budget, les crédits, les locations et la rentabilité.", "/offer-home.jpg"],
-          ["AGENCY", "Agence immobilière", "Développer les contacts, les mandats, les opportunités et les relances.", "/offer-business.jpg"],
+          ["PUBLIC", "Patrimoine public", "Piloter les bâtiments, les dépenses et la performance des équipements.", assetUrl("offer-public.jpg")],
+          ["BUSINESS", "Immobilier d’entreprise", "Consolider les sites, les coûts, la maintenance et les engagements.", assetUrl("offer-business.jpg")],
+          ["HOME", "Patrimoine privé", "Comprendre le budget, les crédits, les locations et la rentabilité.", assetUrl("offer-home.jpg")],
+          ["AGENCY", "Agence immobilière", "Développer les contacts, les mandats, les opportunités et les relances.", assetUrl("offer-business.jpg")],
         ].map(([label, title, description, image]) => <article className="landing-offer" key={label}>
           <img src={image} alt="" loading="lazy" /><div className="landing-offer-shade"></div><div className="landing-offer-copy"><small>{label}</small><h3>{title}</h3><p>{description}</p></div>
         </article>)}
