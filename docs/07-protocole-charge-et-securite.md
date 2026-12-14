@@ -1,0 +1,48 @@
+# Protocole de charge et d'audit de sécurité
+
+## Périmètre
+
+Le protocole couvre l'API FastAPI, l'isolation organisation/site, Auth0 ou les
+tokens locaux, les documents et les webhooks Stripe. Il ne remplace pas un
+pentest externe.
+
+## Test de charge contrôlé
+
+1. Utiliser uniquement une base et des comptes de test.
+2. Démarrer l'API sur un environnement isolé.
+3. Exécuter 10 utilisateurs, 20 requêtes par seconde pendant 60 secondes.
+4. Répartir les requêtes entre `properties`, `expenses`, `dashboard/summary`,
+   `documents` et `audit-logs`.
+5. Mesurer p50, p95, p99, taux d'erreur, saturation CPU/mémoire et connexions
+   SQL.
+6. Arrêter le test si le taux d'erreur dépasse 1 %, si le p95 dépasse 1 seconde
+   pendant 5 minutes, ou si la base dépasse sa limite de connexions.
+
+Commande indicative avec Locust :
+
+```bash
+locust -f tests/load/locustfile.py \
+  --headless -u 10 -r 2 -t 60s \
+  --host http://localhost:8001
+```
+
+Les tokens et identifiants utilisés par ce test doivent être générés dans
+l'environnement de test et ne doivent jamais être commités.
+
+## Contrôles de sécurité automatisés
+
+- Un utilisateur d'une organisation ne peut lire ou modifier aucune ressource
+  d'une autre organisation.
+- Un membre limité au site A ne voit ni les biens ni les agrégats du site B.
+- Un rôle lecteur ne peut pas créer, modifier, importer, exporter ou supprimer.
+- Un document dont la signature ne correspond pas au MIME est rejeté.
+- En production, un antivirus absent ou indisponible bloque l'upload.
+- Un webhook Stripe sans signature valide est rejeté.
+- Les tokens de réinitialisation ne sont jamais renvoyés par défaut.
+- Les opérations privilégiées créent un événement d'audit.
+
+## Critères de sortie
+
+Le test est accepté lorsque tous les contrôles ci-dessus passent, qu'aucune
+fuite inter-tenant n'est observée dans les logs, et que les métriques de charge
+restent sous les seuils définis par l'équipe d'exploitation.

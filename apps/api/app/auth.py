@@ -1,0 +1,160 @@
+import hashlib
+import hmac
+import secrets
+import base64
+import struct
+import time
+from datetime import datetime
+import httpx
+from threading import Lock
+
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from .database import get_db
+from .models import AccessToken, Membership, Organization, User, MfaFactor
+from .config import settings
+
+security = HTTPBearer(auto_error=False)
+_REMOTE_USER_CACHE: dict[str, tuple[float, int]] = {}
+_REMOTE_USER_CACHE_LOCK = Lock()
+_REMOTE_USER_LOOKUP_LOCK = Lock()
+_REMOTE_USER_CACHE_TTL_SECONDS = 30
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310_000)
+    return f"{salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, encoded: str) -> bool:
+    try:
+        salt_hex, digest_hex = encoded.split("$", 1)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), 310_000)
+        return hmac.compare_digest(digest.hex(), digest_hex)
+    except ValueError:
+        return False
+
+
+def verify_totp(secret: str, code: str, at_time: int | None = None) -> bool:
+    if not code.isdigit() or len(code) != 6:
+        return False
+    counter = int((at_time or int(time.time())) // 30)
+    key = base64.b32decode(secret, casefold=True)
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 15
+    value = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7fffffff
+    return hmac.compare_digest(f"{value % 1_000_000:06d}", code)
+
+
+def create_token(db: Session, user: User) -> str:
+    token = secrets.token_urlsafe(48)
+    db.add(AccessToken(token=token, user_id=user.id))
+    db.commit()
+    return token
+
+
+def _cached_remote_user(token: str, db: Session) -> User | None:
+    with _REMOTE_USER_CACHE_LOCK:
+        cached = _REMOTE_USER_CACHE.get(token)
+        if not cached or cached[0] <= time.time():
+            _REMOTE_USER_CACHE.pop(token, None)
+            return None
+        user = db.get(User, cached[1])
+        if not user or not user.is_active:
+            _REMOTE_USER_CACHE.pop(token, None)
+            return None
+        return user
+
+
+def _cache_remote_user(token: str, user: User) -> None:
+    with _REMOTE_USER_CACHE_LOCK:
+        _REMOTE_USER_CACHE[token] = (time.time() + _REMOTE_USER_CACHE_TTL_SECONDS, user.id)
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+) -> User:
+    if not credentials:
+        raise HTTPException(401, "Authentification requise.", headers={"WWW-Authenticate": "Bearer"})
+    session = db.get(AccessToken, credentials.credentials)
+    if session and not session.revoked_at and session.user.is_active:
+        return session.user
+    cached_user = _cached_remote_user(credentials.credentials, db)
+    if cached_user:
+        return cached_user
+    with _REMOTE_USER_LOOKUP_LOCK:
+        cached_user = _cached_remote_user(credentials.credentials, db)
+        if cached_user:
+            return cached_user
+        if settings.supabase_url and settings.supabase_publishable_key:
+            try:
+                response = httpx.get(
+                    f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
+                    headers={"apikey": settings.supabase_publishable_key, "Authorization": f"Bearer {credentials.credentials}"},
+                    timeout=5,
+                )
+                response.raise_for_status()
+                remote = response.json()
+                email = (remote.get("email") or "").strip().lower()
+                if email:
+                    user = db.query(User).filter(User.email == email).first()
+                    if not user:
+                        user = User(email=email, full_name=remote.get("user_metadata", {}).get("full_name", email),
+                                    password_hash=hash_password(secrets.token_urlsafe(32)))
+                        db.add(user)
+                        db.commit()
+                        db.refresh(user)
+                    if not db.query(Membership).filter(Membership.user_id == user.id).first():
+                        organization = Organization(name=f"Espace de {user.full_name or user.email}", brand="BUSINESS")
+                        db.add(organization)
+                        db.flush()
+                        db.add(Membership(user_id=user.id, organization_id=organization.id, role="administrateur"))
+                        db.commit()
+                    if user.is_active:
+                        _cache_remote_user(credentials.credentials, user)
+                        return user
+            except (httpx.HTTPError, ValueError):
+                pass
+        if settings.auth0_domain:
+            try:
+                response = httpx.get(
+                    f"https://{settings.auth0_domain.rstrip('/')}/userinfo",
+                    headers={"Authorization": f"Bearer {credentials.credentials}"},
+                    timeout=5,
+                )
+                response.raise_for_status()
+                remote = response.json()
+                email = (remote.get("email") or "").strip().lower()
+                if email:
+                    user = db.query(User).filter(User.email == email).first()
+                    if not user:
+                        user = User(
+                            email=email,
+                            full_name=remote.get("name") or remote.get("nickname") or email,
+                            password_hash=hash_password(secrets.token_urlsafe(32)),
+                        )
+                        db.add(user)
+                        db.commit()
+                        db.refresh(user)
+                    if not db.query(Membership).filter(Membership.user_id == user.id).first():
+                        organization = Organization(name=f"Espace de {user.full_name or user.email}", brand="BUSINESS")
+                        db.add(organization)
+                        db.flush()
+                        db.add(Membership(user_id=user.id, organization_id=organization.id, role="administrateur"))
+                        db.commit()
+                    if user.is_active:
+                        _cache_remote_user(credentials.credentials, user)
+                        return user
+            except (httpx.HTTPError, ValueError):
+                pass
+    raise HTTPException(401, "Session invalide ou révoquée.", headers={"WWW-Authenticate": "Bearer"})
+
+
+def revoke_user_tokens(db: Session, user: User) -> None:
+    for token in user.tokens:
+        if not token.revoked_at:
+            token.revoked_at = datetime.utcnow()

@@ -1,0 +1,17 @@
+{
+  "currency": "EUR",
+  "properties": [
+    {"name": "Reference A", "surface_m2": 100, "status": "occupied", "occupant_count": 1},
+    {"name": "Reference B", "surface_m2": 50, "status": "vacant", "occupant_count": 0}
+  ],
+  "expenses": [
+    {"category": "Energy", "amount": 1200, "currency": "EUR", "expense_date": "2026-01-15"},
+    {"category": "Maintenance", "amount": 600, "currency": "EUR", "expense_date": "2026-02-15"}
+  ],
+  "expected": {
+    "annual_expenses": 1800,
+    "monthly_average": 150,
+    "average_cost_per_m2": 12,
+    "occupancy_rate": 50
+  }
+}
