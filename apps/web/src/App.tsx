@@ -920,7 +920,7 @@ export default function App() {
     setOrganizationId("");
     setOrganizationResolved(false);
     setResolvedOrganizationId("");
-    await auth0Logout({ logoutParams: { returnTo: window.location.origin } });
+    await auth0Logout({ logoutParams: { returnTo: `${window.location.origin}${import.meta.env.BASE_URL}` } });
   }
 
   async function downloadExport(resource: "properties" | "expenses", extension: "csv" | "xlsx" | "pdf") {
