@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 import base64
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -11,15 +11,17 @@ from ..database import get_db
 from ..models import AuditLog, Membership, Organization, PasswordResetToken, User, MfaFactor
 from ..schemas import (
     LoginRequest, PasswordResetConfirm, PasswordResetRequest, PasswordResetResponse,
-    RegisterRequest, TokenRead, UserRead, MfaSetupRead, MfaStatusRead,
+    RegisterRequest, TokenRead, UserRead, MfaSetupRead, MfaStatusRead, MfaDisableRequest,
 )
 from ..config import settings
+from ..rate_limit import enforce_rate_limit
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 
 
 @router.post("/register", response_model=TokenRead, status_code=201)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+def register(request: Request, payload: RegisterRequest, db: Session = Depends(get_db)):
+    enforce_rate_limit(request, "auth-register", 5)
     email = payload.email.strip().lower()
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(409, "Cette adresse électronique est déjà utilisée.")
@@ -39,7 +41,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenRead)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)):
+    enforce_rate_limit(request, "auth-login", 10)
     user = db.query(User).filter(User.email == payload.email.strip().lower()).first()
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(401, "Identifiants invalides.")
@@ -146,16 +149,34 @@ def mfa_enable(code: str, user: User = Depends(get_current_user), db: Session = 
 
 
 @router.delete("/mfa", response_model=MfaStatusRead)
-def mfa_disable(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def mfa_disable(
+    payload: MfaDisableRequest | None = Body(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     factor = db.query(MfaFactor).filter(MfaFactor.user_id == user.id).first()
-    if factor:
-        factor.enabled = False
-        db.commit()
+    if not factor or not factor.enabled:
+        return MfaStatusRead(enabled=False)
+    if payload is None:
+        raise HTTPException(400, "Une réauthentification est requise.")
+    if not payload.password and not payload.code:
+        raise HTTPException(400, "Une réauthentification est requise.")
+    if payload.password and not verify_password(payload.password, user.password_hash):
+        raise HTTPException(401, "Réauthentification invalide.")
+    if payload.code and (not factor or not verify_totp(factor.secret, payload.code)):
+        raise HTTPException(401, "Code MFA invalide.")
+    factor.enabled = False
+    db.commit()
     return MfaStatusRead(enabled=False)
 
 
 @router.post("/password-reset/request", response_model=PasswordResetResponse, status_code=202)
-def request_password_reset(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+def request_password_reset(request: Request, payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    enforce_rate_limit(request, "auth-password-reset", 5)
+    if settings.app_env.lower() in {"production", "prod"} and (
+        settings.messaging_provider.lower() == "none" or not settings.messaging_api_url
+    ):
+        raise HTTPException(503, "Le service d'envoi des e-mails de récupération n'est pas configuré.")
     user = db.query(User).filter(User.email == payload.email.strip().lower()).first()
     token = None
     if user and user.is_active:

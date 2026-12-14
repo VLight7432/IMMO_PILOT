@@ -9,7 +9,7 @@ from ..database import get_db
 from ..audit import record_audit
 from ..entitlements import enforce_property_limit
 from ..domain_events import record_domain_event
-from ..models import Property
+from ..models import Property, Site
 from ..schemas import PropertyCreate, PropertyRead, PropertyUpdate, PropertyCompletenessRead, BRANDS
 from ..property_completeness import compute_property_completeness
 from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
@@ -142,6 +142,11 @@ def create_property(
         raise HTTPException(400, "La marque doit être PUBLIC, BUSINESS, HOME ou AGENCY.")
     if context.site_id is not None and data.get("site_id") != context.site_id:
         raise HTTPException(403, "Accès refusé à ce périmètre.")
+    if data.get("site_id") is not None and not db.query(Site).filter(
+        Site.id == data["site_id"],
+        Site.organization_id == context.organization_id,
+    ).first():
+        raise HTTPException(404, "Site introuvable dans cette organisation.")
     enforce_property_limit(db, context.organization_id)
     item = Property(**data, organization_id=context.organization_id)
     db.add(item)

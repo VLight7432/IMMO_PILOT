@@ -63,6 +63,7 @@ def ensure_legacy_columns(target_engine=None) -> None:
             "occupant_count": "INTEGER",
             "notes": "TEXT NOT NULL DEFAULT ''",
             "archived": "BOOLEAN NOT NULL DEFAULT false",
+            "site_id": "INTEGER",
         },
         "expenses": {
             "organization_id": "INTEGER",
@@ -79,12 +80,15 @@ def ensure_legacy_columns(target_engine=None) -> None:
         },
         "contracts": {"organization_id": "INTEGER"},
         "recommendations": {"organization_id": "INTEGER"},
+        "users": {
+            "external_provider": "VARCHAR(40)",
+            "external_subject": "VARCHAR(255)",
+        },
         "loans": {"created_at": "DATETIME"},
         "memberships": {
             "site_id": "INTEGER",
             "permissions": "TEXT NOT NULL DEFAULT '[]'",
         },
-        "properties": {"site_id": "INTEGER"},
     }
     target_engine = target_engine or engine
     inspector = inspect(target_engine)

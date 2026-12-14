@@ -115,10 +115,16 @@ def upload_document(
         site_scope(context, Property.site_id),
     ).first():
         raise HTTPException(404, "Bien introuvable.")
-    if contract_id and not db.query(Contract).filter(
-        Contract.id == contract_id, Contract.organization_id == context.organization_id
-    ).first():
-        raise HTTPException(404, "Contrat introuvable.")
+    contract = None
+    if contract_id:
+        contract = db.query(Contract).join(Property, Property.id == Contract.property_id).filter(
+            Contract.id == contract_id,
+            Contract.organization_id == context.organization_id,
+            Property.organization_id == context.organization_id,
+            site_scope(context, Property.site_id),
+        ).first()
+        if not contract:
+            raise HTTPException(404, "Contrat introuvable.")
     content = file.file.read(settings.max_document_size_bytes + 1)
     if len(content) > settings.max_document_size_bytes:
         raise HTTPException(413, "Document trop volumineux.")
@@ -128,11 +134,7 @@ def upload_document(
     original_name = Path(file.filename or "document").name
     if not original_name.strip() or original_name in {".", ".."}:
         raise HTTPException(422, "Nom de document invalide.")
-    if property_id and contract_id and not db.query(Contract).filter(
-        Contract.id == contract_id,
-        Contract.organization_id == context.organization_id,
-        Contract.property_id == property_id,
-    ).first():
+    if property_id and contract and contract.property_id != property_id:
         raise HTTPException(422, "Le contrat n'est pas rattaché au bien sélectionné.")
     _validate_content(content, file.content_type or "")
     _scan_document(content, original_name)
