@@ -718,23 +718,10 @@ export default function App() {
       ,fetchJSON<ExecutiveReport>(`${API}/api/v1/dashboard/executive-report?brand=${brand}&currency=${currency}`)
       ,fetchJSON<Benchmark>(`${API}/api/v1/benchmarks/costs?brand=${brand}`)
       ,fetchJSON<SiteDashboardRow[]>(`${API}/api/v1/dashboard/sites?brand=${brand}&currency=${currency}`)
-      ,fetchJSON<Maintenance[]>(`${API}/api/v1/maintenance`)
-      ,fetchJSON<Expense[]>(`${API}/api/v1/expenses`)
-      ,fetchJSON<Site[]>(`${API}/api/v1/organizations/${organizationId}/sites`)
-      ,fetchJSON<Member[]>(`${API}/api/v1/organizations/${organizationId}/members`)
-      ,fetchJSON<DocumentItem[]>(`${API}/api/v1/documents`)
-      ,fetchJSON<Loan[]>(`${API}/api/v1/home/loans`)
-      ,fetchJSON<Lease[]>(`${API}/api/v1/home/leases`)
-      ,fetchJSON<Subscription>(`${API}/api/v1/subscriptions/current`)
-      ,fetchJSON<BusinessCost[]>(`${API}/api/v1/business/costs`)
-      ,fetchJSON<BusinessCostSummary>(`${API}/api/v1/business/costs/summary?currency=${currency}`)
-      ,fetchJSON<StripePlan[]>(`${API}/api/v1/billing/plans`)
     ];
     const requestLabels = [
       "tableau de bord", "biens", "contrats", "recommandations", "alertes",
-      "budget", "énergie", "prévisions", "rapport exécutif", "benchmark",
-      "sites", "maintenance", "dépenses", "membres", "documents", "crédits",
-      "baux", "abonnement", "coûts d'activité", "synthèse des coûts", "offres",
+      "budget", "énergie", "prévisions", "rapport exécutif", "benchmark", "sites",
     ];
     Promise.allSettled(requests).then(results => {
       if (!active) return;
@@ -763,17 +750,6 @@ export default function App() {
       const er = value<ExecutiveReport>(8);
       const benchmarkResult = value<Benchmark>(9);
       const sd = value<SiteDashboardRow[]>(10);
-      const m = value<Maintenance[]>(11);
-      const ex = value<Expense[]>(12);
-      const si = value<Site[]>(13);
-      const me = value<Member[]>(14);
-      const d = value<DocumentItem[]>(15);
-      const l = value<Loan[]>(16);
-      const le = value<Lease[]>(17);
-      const sub = value<Subscription>(18);
-      const bc = value<BusinessCost[]>(19);
-      const bcs = value<BusinessCostSummary>(20);
-      const plans = value<StripePlan[]>(21);
       if (s) setSummary(s);
       if (p) setProperties(p);
       if (c) setContracts(c);
@@ -785,17 +761,6 @@ export default function App() {
       if (er) setExecutiveReport(er);
       if (benchmarkResult) setBenchmark(benchmarkResult);
       if (sd) setSiteDashboard(sd);
-      if (m) setMaintenance(m);
-      if (ex) setExpenses(ex);
-      if (si) setSites(si);
-      if (me) setMembers(me);
-      if (d) setDocuments(d);
-      if (l) setLoans(l);
-      if (le) setLeases(le);
-      if (sub) setSubscription(sub);
-      if (bc) setBusinessCosts(bc);
-      if (bcs) setBusinessCostSummary(bcs);
-      if (plans) setStripePlans(plans);
       const failedLabels = results
         .map((result, index) => result.status === "rejected" ? requestLabels[index] : null)
         .filter((label): label is string => Boolean(label));
@@ -803,6 +768,62 @@ export default function App() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [brand, currency, token, organizationId, organizationResolved, organizations, resolvedOrganizationId]);
+
+  useEffect(() => {
+    if (!token || !organizationId || !organizationResolved || resolvedOrganizationId !== organizationId) return;
+    if (section === "dashboard") return;
+    const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
+    const requests: Array<Promise<unknown>> = [
+      fetch(`${API}/api/v1/maintenance`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("maintenance"))),
+      fetch(`${API}/api/v1/expenses`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("expenses"))),
+      fetch(`${API}/api/v1/organizations/${organizationId}/sites`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("sites"))),
+      fetch(`${API}/api/v1/organizations/${organizationId}/members`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("members"))),
+      fetch(`${API}/api/v1/documents`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("documents"))),
+      fetch(`${API}/api/v1/subscriptions/current`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("subscription"))),
+      fetch(`${API}/api/v1/billing/plans`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("plans"))),
+    ];
+    if (brand === "HOME") {
+      requests.push(
+        fetch(`${API}/api/v1/home/loans`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("loans"))),
+        fetch(`${API}/api/v1/home/leases`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("leases"))),
+      );
+    }
+    if (brand === "BUSINESS") {
+      requests.push(
+        fetch(`${API}/api/v1/business/costs`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("business-costs"))),
+        fetch(`${API}/api/v1/business/costs/summary?currency=${currency}`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("business-cost-summary"))),
+      );
+    }
+    Promise.allSettled(requests).then(results => {
+      const value = <T,>(index: number) => results[index]?.status === "fulfilled" ? results[index].value as T : undefined;
+      const maintenance = value<Maintenance[]>(0);
+      const expenses = value<Expense[]>(1);
+      const sites = value<Site[]>(2);
+      const members = value<Member[]>(3);
+      const documents = value<DocumentItem[]>(4);
+      const subscription = value<Subscription>(5);
+      const plans = value<StripePlan[]>(6);
+      if (maintenance) setMaintenance(maintenance);
+      if (expenses) setExpenses(expenses);
+      if (sites) setSites(sites);
+      if (members) setMembers(members);
+      if (documents) setDocuments(documents);
+      if (subscription) setSubscription(subscription);
+      if (plans) setStripePlans(plans);
+      if (brand === "HOME") {
+        const loans = value<Loan[]>(7);
+        const leases = value<Lease[]>(8);
+        if (loans) setLoans(loans);
+        if (leases) setLeases(leases);
+      }
+      if (brand === "BUSINESS") {
+        const businessCosts = value<BusinessCost[]>(7);
+        const businessCostSummary = value<BusinessCostSummary>(8);
+        if (businessCosts) setBusinessCosts(businessCosts);
+        if (businessCostSummary) setBusinessCostSummary(businessCostSummary);
+      }
+    });
+  }, [brand, currency, organizationId, organizationResolved, resolvedOrganizationId, section, token]);
 
   useEffect(() => {
     if (!token || !organizationId || !organizationResolved || resolvedOrganizationId !== organizationId || brand !== "BUSINESS") return;
