@@ -21,8 +21,9 @@ def validate_production_settings() -> None:
         errors.append("AUTH0_DOMAIN ou SUPABASE_URL doit être configuré")
     if not settings.antivirus_command:
         errors.append("ANTIVIRUS_COMMAND doit être configuré")
-    private_storage = settings.document_storage_provider.lower() == "local" or (
-        bool(settings.supabase_url and settings.supabase_service_role_key)
+    private_storage = (
+        settings.document_storage_provider.lower() == "supabase"
+        and bool(settings.supabase_url and settings.supabase_service_role_key)
     )
     if not private_storage:
         errors.append("un stockage documentaire privé doit être configuré")
@@ -57,8 +58,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Accept", "Authorization", "Content-Type", "X-Organization-ID"],
 )
 
 

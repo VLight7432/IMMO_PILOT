@@ -139,8 +139,10 @@ def upload_document(
     remote_storage_configured = bool(settings.supabase_url and settings.supabase_service_role_key)
     if settings.document_storage_provider.lower() == "supabase" and not remote_storage_configured:
         raise HTTPException(503, "Supabase Storage est requis mais n'est pas configuré.")
-    if settings.app_env.lower() in {"production", "prod"} and settings.document_storage_provider.lower() != "local" and not remote_storage_configured:
-        raise HTTPException(503, "Un stockage documentaire privé est obligatoire en production.")
+    if settings.app_env.lower() in {"production", "prod"} and (
+        settings.document_storage_provider.lower() != "supabase" or not remote_storage_configured
+    ):
+        raise HTTPException(503, "Supabase Storage privé est obligatoire en production.")
     storage_path = Path(settings.document_storage_path) / str(context.organization_id) / f"{uuid4().hex}-{original_name}"
     if remote_storage_configured and settings.document_storage_provider.lower() != "local":
         storage_path_value = _remote_path(context.organization_id, original_name)

@@ -7,4 +7,6 @@ dist/
 .vite/
 .DS_Store
 *.db
+*.coverage
+*.tsbuildinfo
 apps/api/storage/

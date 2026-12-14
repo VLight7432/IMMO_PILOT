@@ -165,8 +165,12 @@ def readiness(
         "ready": bool(settings.auth0_domain),
         "label": "Authentification Auth0",
     }
-    storage_ready = settings.document_storage_provider.lower() == "local" or bool(
-        settings.supabase_url and settings.supabase_service_role_key
+    storage_ready = (
+        settings.document_storage_provider.lower() == "supabase"
+        and bool(settings.supabase_url and settings.supabase_service_role_key)
+    ) if settings.app_env.lower() in {"production", "prod"} else (
+        settings.document_storage_provider.lower() == "local"
+        or bool(settings.supabase_url and settings.supabase_service_role_key)
     )
     checks["document_storage"] = {
         "ready": storage_ready,
