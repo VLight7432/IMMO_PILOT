@@ -212,7 +212,6 @@ class RentPayment(Base):
     method: Mapped[str] = mapped_column(String(30), nullable=False, default="bank_transfer")
     reference: Mapped[str] = mapped_column(String(160), default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="confirmed")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 class BankTransaction(Base):
