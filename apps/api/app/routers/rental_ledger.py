@@ -10,9 +10,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..audit import record_audit
-from ..database import get_db
+from ..database import get_db, ensure_lease_rent_revisions_table
 from ..domain_events import record_domain_event
-from ..models import Expense, Lease, Property, RentCharge, RentPayment
+from ..models import Expense, Lease, LeaseRentRevision, Property, RentCharge, RentPayment
 from ..schemas import RentChargeCreate, RentChargeRead, RentPaymentCreate, RentPaymentRead
 from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
 
@@ -102,12 +102,21 @@ def index_lease_rent(
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
+    ensure_lease_rent_revisions_table(db.get_bind())
     lease = _lease(db, context, lease_id)
     if effective_date < lease.start_date:
         raise HTTPException(422, "La date d'effet est antérieure au début du bail.")
     previous_rent = lease.monthly_rent
     new_rent = round(previous_rent * new_index / old_index, 2)
-    lease.monthly_rent = new_rent
+    db.add(LeaseRentRevision(
+        lease_id=lease.id,
+        effective_date=effective_date,
+        monthly_rent=new_rent,
+        old_index=old_index,
+        new_index=new_index,
+    ))
+    if effective_date <= date.today():
+        lease.monthly_rent = new_rent
     record_audit(
         db, context, "update", "lease", lease.id,
         details={"indexation": True, "old_index": old_index, "new_index": new_index, "effective_date": effective_date.isoformat()},
@@ -135,6 +144,7 @@ def generate_monthly_charges(
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
+    ensure_lease_rent_revisions_table(db.get_bind())
     period_end = period_start.replace(day=monthrange(period_start.year, period_start.month)[1])
     due_date = period_start.replace(day=due_day)
     leases = db.query(Lease).join(Property, Property.id == Lease.property_id).filter(
@@ -158,15 +168,20 @@ def generate_monthly_charges(
         if existing:
             skipped += 1
             continue
+        revision = db.query(LeaseRentRevision).filter(
+            LeaseRentRevision.lease_id == lease.id,
+            LeaseRentRevision.effective_date <= period_start,
+        ).order_by(LeaseRentRevision.effective_date.desc(), LeaseRentRevision.id.desc()).first()
+        applicable_rent = revision.monthly_rent if revision else lease.monthly_rent
         item = RentCharge(
             organization_id=context.organization_id,
             lease_id=lease.id,
             period_start=period_start,
             period_end=period_end,
             due_date=due_date,
-            rent_amount=lease.monthly_rent,
+            rent_amount=applicable_rent,
             charges_amount=0,
-            total_amount=lease.monthly_rent,
+            total_amount=applicable_rent,
             currency=lease.currency,
             status="due",
             receipt_number=f"QUITT-{context.organization_id}-{lease.id}-{period_start:%Y%m}",

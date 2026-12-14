@@ -184,6 +184,17 @@ class Lease(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class LeaseRentRevision(Base):
+    __tablename__ = "lease_rent_revisions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id"), nullable=False, index=True)
+    effective_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    monthly_rent: Mapped[float] = mapped_column(Float, nullable=False)
+    old_index: Mapped[float] = mapped_column(Float, nullable=False)
+    new_index: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class RentCharge(Base):
     __tablename__ = "rent_charges"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
