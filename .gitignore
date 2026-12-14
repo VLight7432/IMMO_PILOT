@@ -10,3 +10,4 @@ dist/
 *.coverage
 *.tsbuildinfo
 apps/api/storage/
+.vercel
