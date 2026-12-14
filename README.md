@@ -90,8 +90,10 @@ définir `DATABASE_URL` dans `apps/api/.env`.
 Le projet Supabase local est initialisé dans `supabase/` et lié au projet
 `ttkcvdpflkihvcojlgmh`. La migration `supabase/migrations/*_immopilot_core.sql`
 crée le schéma PostgreSQL et active la RLS sur les tables métier. Le backend FastAPI
-se connecte à PostgreSQL via `SUPABASE_DB_URL` (ou `DATABASE_URL`) ; utiliser la
-connexion Supavisor `session` pour un backend persistant.
+se connecte à PostgreSQL via `SUPABASE_DB_URL` (ou `DATABASE_URL`). Pour un
+déploiement serverless comme Vercel, utiliser de préférence la connexion
+Supavisor `transaction` (port 6543) ; le pool SQLAlchemy est limité à une
+connexion par instance pour éviter d'épuiser les connexions Supabase.
 
 Copier les variables de `apps/api/.env.example` dans `apps/api/.env` et renseigner
 les valeurs depuis le tableau de bord Supabase. Les clés `SUPABASE_SERVICE_ROLE_KEY`

@@ -18,7 +18,20 @@ if settings.supabase_db_password and database_url.startswith(("postgresql://", "
 if database_url.startswith("postgresql://"):
     database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-engine = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
+engine_options = {
+    "connect_args": connect_args,
+    "pool_pre_ping": True,
+}
+if not database_url.startswith("sqlite"):
+    # Vercel can create several concurrent instances; keep each instance
+    # below Supavisor's connection limit.
+    engine_options.update(
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=10,
+        pool_recycle=300,
+    )
+engine = create_engine(database_url, **engine_options)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 class Base(DeclarativeBase):
