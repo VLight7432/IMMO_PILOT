@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ..database import get_db
+from ..database import get_db, ensure_service_requests_table
 from ..models import Document, Lease, Property, RentCharge, RentPayment, ServiceRequest
 from ..schemas import ServiceRequestCreate, ServiceRequestRead, ServiceRequestUpdate
 from ..tenancy import TenantContext, get_tenant_context, require_roles
@@ -152,6 +152,7 @@ def create_tenant_request(
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
+    ensure_service_requests_table(db.get_bind())
     lease = _tenant_lease(db, context, payload.property_id, payload.lease_id)
     item = ServiceRequest(
         **payload.model_dump(exclude={"lease_id"}),
@@ -170,6 +171,7 @@ def list_tenant_requests(
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
+    ensure_service_requests_table(db.get_bind())
     return db.query(ServiceRequest).join(
         Lease, Lease.id == ServiceRequest.lease_id
     ).join(
@@ -187,6 +189,7 @@ def list_staff_requests(
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
+    ensure_service_requests_table(db.get_bind())
     return db.query(ServiceRequest).join(
         Property, Property.id == ServiceRequest.property_id
     ).filter(
@@ -202,6 +205,7 @@ def update_staff_request(
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
+    ensure_service_requests_table(db.get_bind())
     item = db.query(ServiceRequest).join(
         Property, Property.id == ServiceRequest.property_id
     ).filter(
