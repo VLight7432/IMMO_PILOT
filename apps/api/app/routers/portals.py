@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db, ensure_service_requests_table
 from ..models import Document, Lease, Property, RentCharge, RentPayment, ServiceRequest
 from ..schemas import ServiceRequestCreate, ServiceRequestRead, ServiceRequestUpdate
-from ..tenancy import TenantContext, get_tenant_context, require_roles
+from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
 
 router = APIRouter(prefix="/api/v1/portals", tags=["portals"])
 
@@ -111,7 +111,10 @@ def owner_overview(
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
-    leases = db.query(Lease).filter(Lease.organization_id == context.organization_id).all()
+    leases = db.query(Lease).join(Property, Property.id == Lease.property_id).filter(
+        Lease.organization_id == context.organization_id,
+        site_scope(context, Property.site_id),
+    ).all()
     return _overview(leases, db, context.organization_id, "owner")
 
 
@@ -124,6 +127,7 @@ def tenant_overview(
         Lease.organization_id == context.organization_id,
         Lease.tenant_email.ilike(context.user.email),
         Lease.status == "active",
+        site_scope(context, Property.site_id),
     ).all()
     if not leases:
         raise HTTPException(404, "Aucun bail actif associé à ce compte.")
@@ -180,6 +184,8 @@ def list_tenant_requests(
         ServiceRequest.organization_id == context.organization_id,
         Lease.organization_id == context.organization_id,
         Property.organization_id == context.organization_id,
+        Lease.status == "active",
+        site_scope(context, Property.site_id),
         Lease.tenant_email.ilike(context.user.email),
     ).order_by(ServiceRequest.created_at.desc()).all()
 

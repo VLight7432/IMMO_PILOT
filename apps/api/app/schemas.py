@@ -26,6 +26,28 @@ class PropertyCreate(BaseModel):
     notes: str = ""
     archived: bool = False
 
+
+class PropertyUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    brand: str | None = None
+    site_id: int | None = None
+    property_type: str | None = None
+    address: str | None = None
+    city: str | None = None
+    country: str | None = None
+    postal_code: str | None = None
+    surface_unit: str | None = None
+    surface_m2: float | None = Field(default=None, ge=0)
+    status: str | None = None
+    ownership_mode: str | None = None
+    acquisition_date: date | None = None
+    estimated_value: float | None = Field(default=None, ge=0)
+    construction_year: int | None = Field(default=None, ge=1800, le=2200)
+    occupant_count: int | None = Field(default=None, ge=0)
+    notes: str | None = None
+    archived: bool | None = None
+
+
 class PropertyRead(PropertyCreate):
     id: int
     created_at: datetime
@@ -582,7 +604,6 @@ class RentPaymentRead(RentPaymentCreate):
     id: int
     organization_id: int
     status: str
-    created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
 

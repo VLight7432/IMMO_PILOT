@@ -79,9 +79,11 @@ def update_maintenance(
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
-    item = db.query(MaintenanceWorkOrder).filter(
+    item = db.query(MaintenanceWorkOrder).join(Property).filter(
         MaintenanceWorkOrder.id == work_order_id,
         MaintenanceWorkOrder.organization_id == context.organization_id,
+        Property.organization_id == context.organization_id,
+        site_scope(context, Property.site_id),
     ).first()
     if not item:
         raise HTTPException(404, "Intervention introuvable.")
@@ -196,12 +198,18 @@ def home_budget(
     db: Session = Depends(get_db),
 ):
     currency = currency.upper()
-    expenses = db.query(Expense).filter(
+    expenses = db.query(Expense).join(Property, Property.id == Expense.property_id).filter(
         Expense.organization_id == context.organization_id,
         Expense.currency == currency,
+        site_scope(context, Property.site_id),
+        Expense.status.notin_({"cancelled", "void"}),
     ).all()
     annual = sum(item.amount for item in expenses)
-    loans = db.query(Loan).filter(Loan.organization_id == context.organization_id, Loan.currency == currency).all()
+    loans = db.query(Loan).join(Property, Property.id == Loan.property_id).filter(
+        Loan.organization_id == context.organization_id,
+        Loan.currency == currency,
+        site_scope(context, Property.site_id),
+    ).all()
     debt = sum(item.monthly_payment for item in loans)
     monthly_interest = sum(item.outstanding_principal * item.annual_rate / 100 / 12 for item in loans)
     principal_repayment = max(debt - monthly_interest, 0)

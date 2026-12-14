@@ -847,13 +847,31 @@ export default function App() {
     if (!token || !organizationId || !organizationResolved || resolvedOrganizationId !== organizationId) return;
     let active = true;
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
-    fetch(`${API}/api/v1/portals/owner/overview`, { headers })
-      .then(response => response.ok ? response.json() : Promise.reject(new Error("not-owner")))
-      .then(payload => setPortalOverview(payload as PortalOverviewWithRole))
-      .catch(() => fetch(`${API}/api/v1/portals/tenant/overview`, { headers }))
-      .then(response => response && response.ok ? response.json() : null)
-      .then(payload => { if (active && payload) setPortalOverview(payload as PortalOverviewWithRole); })
-      .catch(() => undefined);
+    const loadPortal = async () => {
+      const ownerResponse = await fetch(`${API}/api/v1/portals/owner/overview`, { headers });
+      if (ownerResponse.ok) {
+        if (active) setPortalOverview(await ownerResponse.json() as PortalOverviewWithRole);
+        return;
+      }
+      if (![403, 404].includes(ownerResponse.status)) {
+        throw new Error(await apiError(ownerResponse, t("dataLoadError")));
+      }
+      const tenantResponse = await fetch(`${API}/api/v1/portals/tenant/overview`, { headers });
+      if (tenantResponse.ok) {
+        if (active) setPortalOverview(await tenantResponse.json() as PortalOverviewWithRole);
+        return;
+      }
+      if (tenantResponse.status !== 404) {
+        throw new Error(await apiError(tenantResponse, t("dataLoadError")));
+      }
+      if (active) setPortalOverview(null);
+    };
+    loadPortal().catch(error => {
+      if (active) {
+        setPortalOverview(null);
+        setError(error instanceof Error ? error.message : t("dataLoadError"));
+      }
+    });
     return () => { active = false; };
   }, [organizationId, organizationResolved, resolvedOrganizationId, token]);
 

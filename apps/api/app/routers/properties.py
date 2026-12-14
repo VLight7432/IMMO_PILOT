@@ -10,7 +10,7 @@ from ..audit import record_audit
 from ..entitlements import enforce_property_limit
 from ..domain_events import record_domain_event
 from ..models import Property
-from ..schemas import PropertyCreate, PropertyRead, PropertyCompletenessRead, BRANDS
+from ..schemas import PropertyCreate, PropertyRead, PropertyUpdate, PropertyCompletenessRead, BRANDS
 from ..property_completeness import compute_property_completeness
 from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
 from ..config import settings
@@ -158,7 +158,7 @@ def create_property(
 @router.patch("/{property_id}", response_model=PropertyRead)
 def update_property(
     property_id: int,
-    payload: PropertyCreate,
+    payload: PropertyUpdate,
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
@@ -170,11 +170,13 @@ def update_property(
     ).first()
     if not item:
         raise HTTPException(404, "Bien immobilier introuvable.")
-    data = payload.model_dump()
-    data["brand"] = data["brand"].upper()
-    if data["brand"] not in BRANDS:
+    data = payload.model_dump(exclude_unset=True)
+    if "brand" in data and data["brand"] is not None:
+        data["brand"] = data["brand"].upper()
+    if data.get("brand") is not None and data["brand"] not in BRANDS:
         raise HTTPException(400, "La marque doit être PUBLIC, BUSINESS, HOME ou AGENCY.")
-    if context.site_id is not None and data.get("site_id") != context.site_id:
+    target_site_id = data.get("site_id", item.site_id)
+    if context.site_id is not None and target_site_id != context.site_id:
         raise HTTPException(403, "Accès refusé à ce périmètre.")
     for key, value in data.items():
         setattr(item, key, value)

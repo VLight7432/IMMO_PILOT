@@ -14,13 +14,17 @@ from ..database import get_db
 from ..domain_events import record_domain_event
 from ..models import Expense, Lease, Property, RentCharge, RentPayment
 from ..schemas import RentChargeCreate, RentChargeRead, RentPaymentCreate, RentPaymentRead
-from ..tenancy import TenantContext, get_tenant_context, require_roles
+from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
 
 router = APIRouter(prefix="/api/v1/rental-ledger", tags=["rental-ledger"])
 
 
 def _lease(db: Session, context: TenantContext, lease_id: int) -> Lease:
-    item = db.query(Lease).filter_by(id=lease_id, organization_id=context.organization_id).first()
+    item = db.query(Lease).join(Property, Property.id == Lease.property_id).filter(
+        Lease.id == lease_id,
+        Lease.organization_id == context.organization_id,
+        site_scope(context, Property.site_id),
+    ).first()
     if not item:
         raise HTTPException(404, "Bail introuvable.")
     return item
@@ -40,7 +44,12 @@ def list_charges(
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
-    query = db.query(RentCharge).filter(RentCharge.organization_id == context.organization_id)
+    query = db.query(RentCharge).join(Lease, Lease.id == RentCharge.lease_id).join(
+        Property, Property.id == Lease.property_id
+    ).filter(
+        RentCharge.organization_id == context.organization_id,
+        site_scope(context, Property.site_id),
+    )
     if lease_id:
         query = query.filter(RentCharge.lease_id == lease_id)
     if status:
@@ -128,10 +137,11 @@ def generate_monthly_charges(
 ):
     period_end = period_start.replace(day=monthrange(period_start.year, period_start.month)[1])
     due_date = period_start.replace(day=due_day)
-    leases = db.query(Lease).filter(
+    leases = db.query(Lease).join(Property, Property.id == Lease.property_id).filter(
         Lease.organization_id == context.organization_id,
         Lease.status == "active",
         Lease.start_date <= period_end,
+        site_scope(context, Property.site_id),
     ).all()
     created: list[RentCharge] = []
     skipped = 0
@@ -185,9 +195,14 @@ def payment_receipt(
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
-    payment = db.query(RentPayment).filter(
+    payment = db.query(RentPayment).join(
+        RentCharge, RentCharge.id == RentPayment.charge_id
+    ).join(Lease, Lease.id == RentCharge.lease_id).join(
+        Property, Property.id == Lease.property_id
+    ).filter(
         RentPayment.id == payment_id,
         RentPayment.organization_id == context.organization_id,
+        site_scope(context, Property.site_id),
     ).first()
     if not payment:
         raise HTTPException(404, "Paiement introuvable.")
@@ -232,7 +247,14 @@ def list_payments(
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
-    query = db.query(RentPayment).filter(RentPayment.organization_id == context.organization_id)
+    query = db.query(RentPayment).join(
+        RentCharge, RentCharge.id == RentPayment.charge_id
+    ).join(Lease, Lease.id == RentCharge.lease_id).join(
+        Property, Property.id == Lease.property_id
+    ).filter(
+        RentPayment.organization_id == context.organization_id,
+        site_scope(context, Property.site_id),
+    )
     if charge_id:
         query = query.filter(RentPayment.charge_id == charge_id)
     return query.order_by(RentPayment.paid_at.desc(), RentPayment.id.desc()).all()
@@ -244,20 +266,24 @@ def record_payment(
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
-    charge = db.query(RentCharge).filter_by(
-        id=payload.charge_id, organization_id=context.organization_id,
+    charge = db.query(RentCharge).join(Lease, Lease.id == RentCharge.lease_id).join(
+        Property, Property.id == Lease.property_id
+    ).filter(
+        RentCharge.id == payload.charge_id,
+        RentCharge.organization_id == context.organization_id,
+        site_scope(context, Property.site_id),
     ).first()
     if not charge:
         raise HTTPException(404, "Appel de loyer introuvable.")
     if charge.status == "void":
         raise HTTPException(409, "Un appel de loyer annulé ne peut pas être encaissé.")
+    current_paid = _paid_amount(db, charge.id)
+    if current_paid + payload.amount > charge.total_amount:
+        raise HTTPException(409, "Le paiement dépasse le solde restant de l'appel de loyer.")
     item = RentPayment(organization_id=context.organization_id, **payload.model_dump())
     db.add(item)
     db.flush()
-    paid = db.query(func.coalesce(func.sum(RentPayment.amount), 0)).filter(
-        RentPayment.charge_id == charge.id,
-        RentPayment.status == "confirmed",
-    ).scalar() or 0
+    paid = current_paid + payload.amount
     charge.status = "paid" if paid >= charge.total_amount else "partial"
     charge.paid_at = datetime.utcnow() if charge.status == "paid" else None
     record_audit(db, context, "create", "rent_payment", item.id, details={"charge_id": charge.id})
@@ -279,11 +305,12 @@ def ledger_summary(
         RentCharge.organization_id == context.organization_id,
         RentCharge.status != "void",
     ).all()
-    paid = sum(item.total_amount for item in charges if item.status == "paid")
-    outstanding = sum(item.total_amount for item in charges if item.status in {"issued", "due", "partial", "overdue"})
+    paid = sum(min(_paid_amount(db, item.id), item.total_amount) for item in charges)
+    billed = sum(item.total_amount for item in charges)
+    outstanding = max(billed - paid, 0)
     return {
         "charge_count": float(len(charges)),
-        "billed_amount": float(sum(item.total_amount for item in charges)),
+        "billed_amount": float(billed),
         "paid_amount": float(paid),
         "outstanding_amount": float(outstanding),
         "overdue_count": float(sum(item.status == "overdue" for item in charges)),
