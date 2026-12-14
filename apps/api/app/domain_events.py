@@ -21,6 +21,6 @@ def record_domain_event(
         event_type=event_type,
         aggregate_type=aggregate_type,
         aggregate_id=aggregate_id,
-        payload=json.dumps(payload or {}, ensure_ascii=False, sort_keys=True),
+        payload=json.dumps(payload or {}, ensure_ascii=False, sort_keys=True, default=str),
         correlation_id=correlation_id,
     ))

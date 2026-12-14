@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from ..database import get_db, ensure_service_requests_table
@@ -30,9 +31,9 @@ def _overview(leases: list[Lease], db: Session, organization_id: int, role: str)
         Document.property_id.in_({item.property_id for item in leases} or {-1}),
         Document.deleted_at.is_(None),
     ).order_by(Document.created_at.desc()).all()
-    paid_by_charge: dict[int, float] = {}
+    paid_by_charge: dict[int, Decimal] = {}
     for payment in payments:
-        paid_by_charge[payment.charge_id] = paid_by_charge.get(payment.charge_id, 0) + payment.amount
+        paid_by_charge[payment.charge_id] = paid_by_charge.get(payment.charge_id, Decimal("0")) + payment.amount
     return {
         "role": role,
         "capabilities": {
@@ -49,7 +50,7 @@ def _overview(leases: list[Lease], db: Session, organization_id: int, role: str)
                 "id": item.id,
                 "property_id": item.property_id,
                 "tenant_name": item.tenant_name,
-                "monthly_rent": item.monthly_rent,
+                "monthly_rent": float(item.monthly_rent),
                 "currency": item.currency,
                 "start_date": item.start_date,
                 "end_date": item.end_date,
@@ -64,8 +65,8 @@ def _overview(leases: list[Lease], db: Session, organization_id: int, role: str)
                 "period_start": item.period_start,
                 "period_end": item.period_end,
                 "due_date": item.due_date,
-                "total_amount": item.total_amount,
-                "paid_amount": round(paid_by_charge.get(item.id, 0), 2),
+                "total_amount": float(item.total_amount),
+                "paid_amount": float(paid_by_charge.get(item.id, Decimal("0")).quantize(Decimal("0.01"))),
                 "status": item.status,
                 "receipt_number": item.receipt_number,
             }
@@ -75,7 +76,7 @@ def _overview(leases: list[Lease], db: Session, organization_id: int, role: str)
             {
                 "id": item.id,
                 "charge_id": item.charge_id,
-                "amount": item.amount,
+                "amount": float(item.amount),
                 "paid_at": item.paid_at,
                 "method": item.method,
                 "reference": item.reference,
@@ -96,12 +97,13 @@ def _overview(leases: list[Lease], db: Session, organization_id: int, role: str)
         ],
         "summary": {
             "lease_count": len(leases),
-            "billed_total": round(sum(item.total_amount for item in charges), 2),
-            "paid_total": round(sum(item.amount for item in payments), 2),
-            "outstanding_total": round(
-                max(sum(item.total_amount for item in charges) - sum(item.amount for item in payments), 0),
-                2,
-            ),
+            "billed_total": float(sum((item.total_amount for item in charges), Decimal("0"))),
+            "paid_total": float(sum((item.amount for item in payments), Decimal("0"))),
+            "outstanding_total": float(max(
+                sum((item.total_amount for item in charges), Decimal("0"))
+                - sum((item.amount for item in payments), Decimal("0")),
+                Decimal("0"),
+            )),
         },
     }
 

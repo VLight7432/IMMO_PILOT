@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -204,21 +205,30 @@ def home_budget(
         site_scope(context, Property.site_id),
         Expense.status.notin_({"cancelled", "void"}),
     ).all()
-    annual = sum(item.amount for item in expenses)
+    annual = sum((item.amount for item in expenses), Decimal("0"))
     loans = db.query(Loan).join(Property, Property.id == Loan.property_id).filter(
         Loan.organization_id == context.organization_id,
         Loan.currency == currency,
         site_scope(context, Property.site_id),
     ).all()
-    debt = sum(item.monthly_payment for item in loans)
-    monthly_interest = sum(item.outstanding_principal * item.annual_rate / 100 / 12 for item in loans)
-    principal_repayment = max(debt - monthly_interest, 0)
+    debt = sum((item.monthly_payment for item in loans), Decimal("0"))
+    monthly_interest = sum(
+        (
+            item.outstanding_principal
+            * Decimal(str(item.annual_rate))
+            / Decimal("100")
+            / Decimal("12")
+            for item in loans
+        ),
+        Decimal("0"),
+    )
+    principal_repayment = max(debt - monthly_interest, Decimal("0"))
     return HomeBudgetSummary(
-        monthly_expenses=round(annual / 12, 2),
-        annual_expenses=round(annual, 2),
-        monthly_debt_service=round(debt, 2),
-        monthly_interest_cost=round(monthly_interest, 2),
-        monthly_principal_repayment=round(principal_repayment, 2),
-        outstanding_principal=round(sum(item.outstanding_principal for item in loans), 2),
+        monthly_expenses=float((annual / Decimal("12")).quantize(Decimal("0.01"))),
+        annual_expenses=float(annual),
+        monthly_debt_service=float(debt),
+        monthly_interest_cost=float(monthly_interest),
+        monthly_principal_repayment=float(principal_repayment),
+        outstanding_principal=float(sum((item.outstanding_principal for item in loans), Decimal("0"))),
         currency=currency,
     )

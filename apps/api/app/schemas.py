@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 import json
 from typing import Literal
 
@@ -20,7 +21,7 @@ class PropertyCreate(BaseModel):
     status: str = "occupied"
     ownership_mode: str = "owned"
     acquisition_date: date | None = None
-    estimated_value: float | None = Field(default=None, ge=0)
+    estimated_value: Decimal | None = Field(default=None, ge=0)
     construction_year: int | None = Field(default=None, ge=1800, le=2200)
     occupant_count: int | None = Field(default=None, ge=0)
     notes: str = ""
@@ -41,7 +42,7 @@ class PropertyUpdate(BaseModel):
     status: str | None = None
     ownership_mode: str | None = None
     acquisition_date: date | None = None
-    estimated_value: float | None = Field(default=None, ge=0)
+    estimated_value: Decimal | None = Field(default=None, ge=0)
     construction_year: int | None = Field(default=None, ge=1800, le=2200)
     occupant_count: int | None = Field(default=None, ge=0)
     notes: str | None = None
@@ -69,8 +70,8 @@ class ExpenseCreate(BaseModel):
     category: str = Field(min_length=1, max_length=80)
     description: str = ""
     supplier: str = ""
-    amount_excl_tax: float | None = Field(default=None, gt=0)
-    amount: float = Field(gt=0)
+    amount_excl_tax: Decimal | None = Field(default=None, gt=0)
+    amount: Decimal = Field(gt=0)
     currency: str = Field(default="EUR", min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     expense_date: date = date.today()
     payment_date: date | None = None
@@ -79,8 +80,8 @@ class ExpenseCreate(BaseModel):
     status: Literal["planned", "estimated", "paid", "overdue", "cancelled"] = "paid"
     recurring: bool = False
     estimated: bool = False
-    capital_component: float | None = Field(default=None, ge=0)
-    interest_component: float | None = Field(default=None, ge=0)
+    capital_component: Decimal | None = Field(default=None, ge=0)
+    interest_component: Decimal | None = Field(default=None, ge=0)
 
     @field_validator("currency", mode="before")
     @classmethod
@@ -105,8 +106,8 @@ class ExpenseUpdate(BaseModel):
     category: str | None = Field(default=None, min_length=1, max_length=80)
     description: str | None = None
     supplier: str | None = None
-    amount_excl_tax: float | None = Field(default=None, gt=0)
-    amount: float | None = Field(default=None, gt=0)
+    amount_excl_tax: Decimal | None = Field(default=None, gt=0)
+    amount: Decimal | None = Field(default=None, gt=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     expense_date: date | None = None
     payment_date: date | None = None
@@ -115,8 +116,8 @@ class ExpenseUpdate(BaseModel):
     status: Literal["planned", "estimated", "paid", "overdue", "cancelled"] | None = None
     recurring: bool | None = None
     estimated: bool | None = None
-    capital_component: float | None = Field(default=None, ge=0)
-    interest_component: float | None = Field(default=None, ge=0)
+    capital_component: Decimal | None = Field(default=None, ge=0)
+    interest_component: Decimal | None = Field(default=None, ge=0)
 
     @field_validator("currency", mode="before")
     @classmethod
@@ -246,7 +247,7 @@ class ContractCreate(BaseModel):
     reference: str = ""
     start_date: date = date.today()
     end_date: date | None = None
-    amount: float = Field(default=0, ge=0)
+    amount: Decimal = Field(default=Decimal("0"), ge=0)
     currency: str = Field(default="EUR", min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     payment_frequency: Literal["monthly", "quarterly", "annual", "one_off"] = "monthly"
     notice_days: int = Field(default=30, ge=0)
@@ -274,7 +275,7 @@ class ContractUpdate(BaseModel):
     reference: str | None = None
     start_date: date | None = None
     end_date: date | None = None
-    amount: float | None = Field(default=None, ge=0)
+    amount: Decimal | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     payment_frequency: Literal["monthly", "quarterly", "annual", "one_off"] | None = None
     notice_days: int | None = Field(default=None, ge=0)
@@ -417,7 +418,7 @@ class ExpenseCategoryRead(ExpenseCategoryCreate):
 class BusinessCostCreate(BaseModel):
     activity: str = Field(min_length=1, max_length=120)
     employee_count: int = Field(default=0, ge=0)
-    amount: float = Field(gt=0)
+    amount: Decimal = Field(gt=0)
     currency: str = Field(default="EUR", min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     period_start: date
     period_end: date
@@ -448,7 +449,7 @@ class BusinessCostRead(BusinessCostCreate):
 class BusinessCostUpdate(BaseModel):
     activity: str | None = Field(default=None, min_length=1, max_length=120)
     employee_count: int | None = Field(default=None, ge=0)
-    amount: float | None = Field(default=None, gt=0)
+    amount: Decimal | None = Field(default=None, gt=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     period_start: date | None = None
     period_end: date | None = None
@@ -488,10 +489,10 @@ class ExchangeRateRead(ExchangeRateCreate):
 class ScenarioCreate(BaseModel):
     name: str = Field(min_length=1, max_length=180)
     property_id: int | None = None
-    reference_cost: float = Field(ge=0)
-    estimated_cost: float = Field(ge=0)
-    implementation_cost: float = Field(default=0, ge=0)
-    transition_cost: float = Field(default=0, ge=0)
+    reference_cost: Decimal = Field(ge=0)
+    estimated_cost: Decimal = Field(ge=0)
+    implementation_cost: Decimal = Field(default=Decimal("0"), ge=0)
+    transition_cost: Decimal = Field(default=Decimal("0"), ge=0)
     analysis_months: int = Field(default=12, ge=1, le=240)
     status: str = Field(default="draft", min_length=1, max_length=30)
     notes: str = ""
@@ -539,7 +540,7 @@ class EnergyReadingCreate(BaseModel):
     unit: str = Field(min_length=1, max_length=20)
     period_start: date
     period_end: date
-    cost: float | None = Field(default=None, ge=0)
+    cost: Decimal | None = Field(default=None, ge=0)
     currency: str = Field(default="EUR", min_length=3, max_length=3)
 
 
@@ -558,8 +559,8 @@ class MaintenanceCreate(BaseModel):
     priority: str = "normal"
     status: str = "open"
     due_date: date | None = None
-    estimated_cost: float = Field(default=0, ge=0)
-    actual_cost: float | None = Field(default=None, ge=0)
+    estimated_cost: Decimal = Field(default=Decimal("0"), ge=0)
+    actual_cost: Decimal | None = Field(default=None, ge=0)
     currency: str = Field(default="EUR", min_length=3, max_length=3)
 
 
@@ -576,8 +577,8 @@ class RentChargeCreate(BaseModel):
     period_start: date
     period_end: date
     due_date: date
-    rent_amount: float = Field(gt=0)
-    charges_amount: float = Field(default=0, ge=0)
+    rent_amount: Decimal = Field(gt=0)
+    charges_amount: Decimal = Field(default=Decimal("0"), ge=0)
     currency: str = Field(default="EUR", min_length=3, max_length=3)
     status: str = Field(default="due", pattern=r"^(issued|due|partial|paid|overdue|void)$")
 
@@ -585,7 +586,7 @@ class RentChargeCreate(BaseModel):
 class RentChargeRead(RentChargeCreate):
     id: int
     organization_id: int
-    total_amount: float
+    total_amount: Decimal
     receipt_number: str | None
     issued_at: datetime
     paid_at: datetime | None
@@ -594,7 +595,7 @@ class RentChargeRead(RentChargeCreate):
 
 class RentPaymentCreate(BaseModel):
     charge_id: int
-    amount: float = Field(gt=0)
+    amount: Decimal = Field(gt=0)
     paid_at: datetime
     method: str = Field(default="bank_transfer", max_length=30)
     reference: str = Field(default="", max_length=160)
@@ -610,7 +611,7 @@ class RentPaymentRead(RentPaymentCreate):
 class BankTransactionCreate(BaseModel):
     account_label: str = Field(default="", max_length=120)
     booking_date: date
-    amount: float = Field(gt=0)
+    amount: Decimal = Field(gt=0)
     direction: str = Field(default="credit", pattern=r"^(credit|debit)$")
     label: str = Field(default="", max_length=255)
     reference: str = Field(default="", max_length=160)
@@ -630,8 +631,8 @@ class LoanCreate(BaseModel):
     property_id: int
     lender: str = ""
     name: str = Field(min_length=1, max_length=180)
-    principal: float = Field(ge=0)
-    outstanding_principal: float = Field(ge=0)
+    principal: Decimal = Field(ge=0)
+    outstanding_principal: Decimal = Field(ge=0)
     annual_rate: float = Field(default=0, ge=0)
     monthly_payment: float = Field(default=0, ge=0)
     next_payment_date: date | None = None
@@ -651,7 +652,7 @@ class LeaseCreate(BaseModel):
     property_id: int
     tenant_name: str = Field(min_length=1, max_length=160)
     tenant_email: str = ""
-    monthly_rent: float = Field(gt=0)
+    monthly_rent: Decimal = Field(gt=0)
     currency: str = Field(default="EUR", min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     start_date: date
     end_date: date | None = None
@@ -682,7 +683,7 @@ class LeaseRead(LeaseCreate):
 class LeaseUpdate(BaseModel):
     tenant_name: str | None = Field(default=None, min_length=1, max_length=160)
     tenant_email: str | None = None
-    monthly_rent: float | None = Field(default=None, gt=0)
+    monthly_rent: Decimal | None = Field(default=None, gt=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
     start_date: date | None = None
     end_date: date | None = None
@@ -905,7 +906,7 @@ class AgencyOpportunityCreate(BaseModel):
     property_id: int | None = None
     title: str = Field(min_length=1, max_length=180)
     stage: str = Field(default="lead", max_length=40)
-    amount: float | None = Field(default=None, ge=0)
+    amount: Decimal | None = Field(default=None, ge=0)
     probability: int = Field(default=0, ge=0, le=100)
     expected_close: date | None = None
     notes: str = ""
@@ -928,7 +929,7 @@ class AgencyMandateCreate(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     fee_percent: float | None = Field(default=None, ge=0, le=100)
-    fixed_fee: float | None = Field(default=None, ge=0)
+    fixed_fee: Decimal | None = Field(default=None, ge=0)
     notes: str = ""
 
 
@@ -964,7 +965,7 @@ class AgencyComparableCreate(BaseModel):
     address: str = Field(default="", max_length=255)
     city: str = Field(default="", max_length=100)
     surface_m2: float = Field(gt=0)
-    sale_price: float = Field(gt=0)
+    sale_price: Decimal = Field(gt=0)
     transaction_date: date | None = None
     condition: str = Field(default="unknown", max_length=40)
     notes: str = ""
@@ -1086,7 +1087,7 @@ class AgencyListingCreate(BaseModel):
     mandate_id: int | None = None
     title: str = Field(min_length=1, max_length=180)
     description: str = ""
-    asking_price: float | None = Field(default=None, ge=0)
+    asking_price: Decimal | None = Field(default=None, ge=0)
     status: str = Field(default="draft", pattern=r"^(draft|published|paused|withdrawn)$")
 
 

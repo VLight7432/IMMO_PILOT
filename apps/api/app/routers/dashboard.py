@@ -20,7 +20,7 @@ def _converted_expenses(expenses: list[Expense], currency: str, db: Session) -> 
     excluded = 0
     for item in expenses:
         if item.currency == currency:
-            total += item.amount
+            total += float(item.amount)
             continue
         rate = db.query(ExchangeRate).filter(
             ExchangeRate.organization_id == item.organization_id,
@@ -29,7 +29,7 @@ def _converted_expenses(expenses: list[Expense], currency: str, db: Session) -> 
             ExchangeRate.effective_date <= item.expense_date,
         ).order_by(ExchangeRate.effective_date.desc()).first()
         if rate:
-            total += item.amount * rate.rate
+            total += float(item.amount) * float(rate.rate)
         else:
             excluded += 1
     return total, excluded
@@ -48,7 +48,7 @@ def _converted_amount(amount: float | None, source_currency: str, target_currenc
     ).order_by(ExchangeRate.effective_date.desc()).first()
     if not rate:
         return 0.0, False
-    return float(amount) * rate.rate, True
+    return float(amount) * float(rate.rate), True
 
 
 @router.get("/executive-report", response_model=ExecutiveReport)

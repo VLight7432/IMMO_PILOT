@@ -38,7 +38,7 @@ MONEY_COLUMNS = {
 
 
 def _numeric() -> sa.Numeric:
-    return sa.Numeric(14, 2, asdecimal=False)
+    return sa.Numeric(14, 2)
 
 
 def upgrade() -> None:

@@ -1,5 +1,6 @@
 from calendar import monthrange
 from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
 from io import BytesIO
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,7 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..audit import record_audit
-from ..database import get_db, ensure_lease_rent_revisions_table
+from ..database import get_db
 from ..domain_events import record_domain_event
 from ..models import Expense, Lease, LeaseRentRevision, Property, RentCharge, RentPayment
 from ..schemas import RentChargeCreate, RentChargeRead, RentPaymentCreate, RentPaymentRead
@@ -30,11 +31,11 @@ def _lease(db: Session, context: TenantContext, lease_id: int) -> Lease:
     return item
 
 
-def _paid_amount(db: Session, charge_id: int) -> float:
-    return float(db.query(func.coalesce(func.sum(RentPayment.amount), 0)).filter(
+def _paid_amount(db: Session, charge_id: int) -> Decimal:
+    return db.query(func.coalesce(func.sum(RentPayment.amount), 0)).filter(
         RentPayment.charge_id == charge_id,
         RentPayment.status == "confirmed",
-    ).scalar() or 0)
+    ).scalar() or Decimal("0")
 
 
 @router.get("/charges", response_model=list[RentChargeRead])
@@ -96,19 +97,22 @@ def create_charge(
 @router.post("/leases/{lease_id}/indexation", response_model=dict[str, object])
 def index_lease_rent(
     lease_id: int,
-    old_index: float = Query(..., gt=0),
-    new_index: float = Query(..., gt=0),
+    old_index: Decimal = Query(..., gt=0),
+    new_index: Decimal = Query(..., gt=0),
     effective_date: date = Query(...),
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
-    ensure_lease_rent_revisions_table(db.get_bind())
     lease = _lease(db, context, lease_id)
     if effective_date < lease.start_date:
         raise HTTPException(422, "La date d'effet est antérieure au début du bail.")
     previous_rent = lease.monthly_rent
-    new_rent = round(previous_rent * new_index / old_index, 2)
+    new_rent = (previous_rent * new_index / old_index).quantize(
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP,
+    )
     db.add(LeaseRentRevision(
+        organization_id=context.organization_id,
         lease_id=lease.id,
         effective_date=effective_date,
         monthly_rent=new_rent,
@@ -131,8 +135,8 @@ def index_lease_rent(
         "effective_date": effective_date,
         "old_index": old_index,
         "new_index": new_index,
-        "previous_monthly_rent": previous_rent,
-        "new_monthly_rent": new_rent,
+        "previous_monthly_rent": float(previous_rent),
+        "new_monthly_rent": float(new_rent),
         "disclaimer": "Calcul indicatif à vérifier selon le bail, l'indice applicable et la réglementation locale.",
     }
 
@@ -144,7 +148,6 @@ def generate_monthly_charges(
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
-    ensure_lease_rent_revisions_table(db.get_bind())
     period_end = period_start.replace(day=monthrange(period_start.year, period_start.month)[1])
     due_date = period_start.replace(day=due_day)
     leases = db.query(Lease).join(Property, Property.id == Lease.property_id).filter(
@@ -169,6 +172,7 @@ def generate_monthly_charges(
             skipped += 1
             continue
         revision = db.query(LeaseRentRevision).filter(
+            LeaseRentRevision.organization_id == context.organization_id,
             LeaseRentRevision.lease_id == lease.id,
             LeaseRentRevision.effective_date <= period_start,
         ).order_by(LeaseRentRevision.effective_date.desc(), LeaseRentRevision.id.desc()).first()
@@ -320,9 +324,9 @@ def ledger_summary(
         RentCharge.organization_id == context.organization_id,
         RentCharge.status != "void",
     ).all()
-    paid = sum(min(_paid_amount(db, item.id), item.total_amount) for item in charges)
-    billed = sum(item.total_amount for item in charges)
-    outstanding = max(billed - paid, 0)
+    paid = sum((min(_paid_amount(db, item.id), item.total_amount) for item in charges), Decimal("0"))
+    billed = sum((item.total_amount for item in charges), Decimal("0"))
+    outstanding = max(billed - paid, Decimal("0"))
     return {
         "charge_count": float(len(charges)),
         "billed_amount": float(billed),
@@ -382,7 +386,7 @@ def list_arrears(
     result: list[dict[str, object]] = []
     for charge, lease, property_item in charges:
         paid = _paid_amount(db, charge.id)
-        outstanding = round(max(charge.total_amount - paid, 0), 2)
+        outstanding = max(charge.total_amount - paid, Decimal("0")).quantize(Decimal("0.01"))
         days_overdue = max((as_of - charge.due_date).days, 0) if outstanding else 0
         if outstanding <= 0 or days_overdue < minimum_days:
             continue
@@ -395,9 +399,9 @@ def list_arrears(
             "tenant_email": lease.tenant_email,
             "due_date": charge.due_date,
             "days_overdue": days_overdue,
-            "total_amount": charge.total_amount,
-            "paid_amount": round(paid, 2),
-            "outstanding_amount": outstanding,
+            "total_amount": float(charge.total_amount),
+            "paid_amount": float(paid.quantize(Decimal("0.01"))),
+            "outstanding_amount": float(outstanding),
             "status": "overdue" if charge.due_date < as_of else "partial",
             "priority": "high" if days_overdue >= 30 else "normal",
         })
@@ -476,9 +480,9 @@ def owner_statement(
         if end_date:
             expenses_query = expenses_query.filter(Expense.expense_date <= end_date)
         expenses = expenses_query.all()
-        billed = round(sum(item.total_amount for item in charges), 2)
-        collected = round(sum(item.amount for item in payments), 2)
-        costs = round(sum(item.amount for item in expenses), 2)
+        billed = float(sum((item.total_amount for item in charges), Decimal("0")))
+        collected = float(sum((item.amount for item in payments), Decimal("0")))
+        costs = float(sum((item.amount for item in expenses), Decimal("0")))
         rows.append({
             "property_id": property_item.id,
             "property_name": property_item.name,
@@ -530,7 +534,6 @@ def fiscal_summary(
         if item.paid_at.year == year
     ]
     charge_ids = {item.id for item in charges}
-    collected = sum(item.amount for item in payments if item.charge_id in charge_ids)
     expenses = [
         item for item in db.query(Expense).filter(
             Expense.organization_id == context.organization_id,
@@ -540,18 +543,20 @@ def fiscal_summary(
     ]
     by_category: dict[str, float] = {}
     for item in expenses:
-        by_category[item.category] = round(by_category.get(item.category, 0) + item.amount, 2)
-    billed = sum(item.total_amount for item in charges)
+        by_category[item.category] = round(by_category.get(item.category, 0) + float(item.amount), 2)
+    collected = sum((item.amount for item in payments if item.charge_id in charge_ids), Decimal("0"))
+    billed = sum((item.total_amount for item in charges), Decimal("0"))
+    expenses_total = sum((item.amount for item in expenses), Decimal("0"))
     return {
         "year": year,
         "charge_count": len(charges),
-        "billed_rents": round(sum(item.rent_amount for item in charges), 2),
-        "billed_charges": round(sum(item.charges_amount for item in charges), 2),
-        "billed_total": round(billed, 2),
-        "collected_total": round(collected, 2),
-        "outstanding_total": round(max(billed - collected, 0), 2),
-        "deductible_expenses": round(sum(item.amount for item in expenses), 2),
-        "taxable_estimate": round(collected - sum(item.amount for item in expenses), 2),
+        "billed_rents": float(sum((item.rent_amount for item in charges), Decimal("0"))),
+        "billed_charges": float(sum((item.charges_amount for item in charges), Decimal("0"))),
+        "billed_total": float(billed),
+        "collected_total": float(collected),
+        "outstanding_total": float(max(billed - collected, Decimal("0"))),
+        "deductible_expenses": float(expenses_total),
+        "taxable_estimate": float(collected - expenses_total),
         "expenses_by_category": by_category,
         "disclaimer": "Synthèse indicative à contrôler avec votre régime fiscal et votre expert-comptable.",
     }

@@ -475,7 +475,7 @@ def create_estimate(
     ).all()
     if not comparables:
         raise HTTPException(422, "Ajoutez au moins un comparable avant de calculer une estimation.")
-    prices_m2 = [item.sale_price / item.surface_m2 for item in comparables]
+    prices_m2 = [float(item.sale_price) / item.surface_m2 for item in comparables]
     median_price_m2 = median(prices_m2)
     adjusted_price_m2 = median_price_m2 * (1 + payload.adjustment_percent / 100)
     central_value = adjusted_price_m2 * property_item.surface_m2

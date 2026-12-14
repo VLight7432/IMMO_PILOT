@@ -71,11 +71,11 @@ def cost_benchmark(
     for item in properties:
         surfaces[item.organization_id] = surfaces.get(item.organization_id, 0) + (item.surface_m2 or 0)
     for item in expenses:
-        costs[item.organization_id] = costs.get(item.organization_id, 0) + item.amount
+        costs[item.organization_id] = costs.get(item.organization_id, 0) + float(item.amount)
     values = sorted(round(costs[organization_id] / surface, 2) for organization_id, surface in surfaces.items()
                     if surface > 0 and organization_id in costs)
     current_surface = sum(item.surface_m2 or 0 for item in properties if item.organization_id == context.organization_id)
-    current_cost = sum(item.amount for item in expenses if item.organization_id == context.organization_id)
+    current_cost = sum(float(item.amount) for item in expenses if item.organization_id == context.organization_id)
     organization_value = round(current_cost / current_surface, 2) if current_surface else None
     if len(values) < 5:
         return BenchmarkResponse(

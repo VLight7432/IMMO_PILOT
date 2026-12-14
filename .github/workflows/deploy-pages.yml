@@ -21,6 +21,19 @@ defaults:
 jobs:
   api-tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: immopilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d immopilot"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: apps/api
@@ -40,6 +53,9 @@ jobs:
 
       - name: Validate Alembic migrations
         run: DATABASE_URL=sqlite:///./ci-migrations.db alembic upgrade head
+
+      - name: Validate PostgreSQL migrations
+        run: DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/immopilot alembic upgrade head
 
       - name: Run API tests
         run: pytest -q

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -10,12 +11,12 @@ router = APIRouter(prefix="/api/v1", tags=["scenarios"])
 
 
 def _comparison(payload: ScenarioCreate) -> ScenarioComparison:
-    annual_gross = max(payload.reference_cost - payload.estimated_cost, 0)
-    gross = annual_gross * payload.analysis_months / 12
+    annual_gross = max(payload.reference_cost - payload.estimated_cost, Decimal("0"))
+    gross = annual_gross * payload.analysis_months / Decimal("12")
     net = gross - payload.implementation_cost - payload.transition_cost
     payback = (
         None if annual_gross <= 0
-        else (payload.implementation_cost + payload.transition_cost) / annual_gross * 12
+        else (payload.implementation_cost + payload.transition_cost) / annual_gross * Decimal("12")
     )
     return ScenarioComparison(
         name=payload.name,
@@ -31,10 +32,10 @@ def _comparison(payload: ScenarioCreate) -> ScenarioComparison:
 
 
 def _read(item: Scenario) -> ScenarioRead:
-    annual_gross = max(item.reference_cost - item.estimated_cost, 0)
-    gross = annual_gross * item.analysis_months / 12
+    annual_gross = max(item.reference_cost - item.estimated_cost, Decimal("0"))
+    gross = annual_gross * item.analysis_months / Decimal("12")
     net = gross - item.implementation_cost - item.transition_cost
-    payback = None if annual_gross <= 0 else (item.implementation_cost + item.transition_cost) / annual_gross * 12
+    payback = None if annual_gross <= 0 else (item.implementation_cost + item.transition_cost) / annual_gross * Decimal("12")
     return ScenarioRead(
         **{key: getattr(item, key) for key in (
             "id", "organization_id", "name", "property_id", "reference_cost", "estimated_cost",

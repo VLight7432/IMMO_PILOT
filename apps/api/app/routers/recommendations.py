@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -31,8 +32,9 @@ def _refresh_recommendations(brand: str, context: TenantContext, db: Session) ->
             )
             .all()
         )
-        total = sum(item.amount for item in expenses)
-        if prop.surface_m2 and total / prop.surface_m2 > 250:
+        total = sum((item.amount for item in expenses), Decimal("0"))
+        total_float = float(total)
+        if prop.surface_m2 and total_float / prop.surface_m2 > 250:
             exists = db.query(Recommendation).filter(
                 Recommendation.property_id == prop.id,
                 Recommendation.rule == "high_cost_per_m2",
@@ -44,9 +46,9 @@ def _refresh_recommendations(brand: str, context: TenantContext, db: Session) ->
                     organization_id=organization_id,
                     brand=brand,
                     title="Examiner le coût au m²",
-                    description=f"Le coût annuel estimé de {total / prop.surface_m2:.2f} €/m² dépasse le seuil de 250 €/m².",
+                    description=f"Le coût annuel estimé de {total_float / prop.surface_m2:.2f} €/m² dépasse le seuil de 250 €/m².",
                     rule="high_cost_per_m2",
-                    potential_saving=round(total * 0.05, 2),
+                    potential_saving=round(total_float * 0.05, 2),
                     confidence="medium",
                 ))
         upcoming = db.query(Contract).filter(
