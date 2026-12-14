@@ -38,6 +38,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Validate Alembic migrations
+        run: DATABASE_URL=sqlite:///./ci-migrations.db alembic upgrade head
+
       - name: Run API tests
         run: pytest -q
 
