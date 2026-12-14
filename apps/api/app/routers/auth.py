@@ -41,7 +41,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 @router.post("/login", response_model=TokenRead)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == payload.email.strip().lower()).first()
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(401, "Identifiants invalides.")
     factor = db.query(MfaFactor).filter(MfaFactor.user_id == user.id, MfaFactor.enabled.is_(True)).first()
     if factor and (not payload.mfa_code or not verify_totp(factor.secret, payload.mfa_code)):
@@ -124,6 +124,8 @@ def mfa_status(user: User = Depends(get_current_user), db: Session = Depends(get
 @router.post("/mfa/setup", response_model=MfaSetupRead)
 def mfa_setup(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     factor = db.query(MfaFactor).filter(MfaFactor.user_id == user.id).first()
+    if factor and factor.enabled:
+        raise HTTPException(409, "Le MFA est déjà activé pour ce compte.")
     if not factor:
         factor = MfaFactor(user_id=user.id, secret=base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))
         db.add(factor)
