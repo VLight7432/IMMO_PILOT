@@ -49,6 +49,12 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     return TokenRead(access_token=create_token(db, user), user=user)
 
 
+@router.post("/session", response_model=TokenRead)
+def create_auth0_session(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Exchange a validated Auth0 token for a local API session token."""
+    return TokenRead(access_token=create_token(db, user), user=user)
+
+
 @router.post("/logout", status_code=204)
 def logout(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     revoke_user_tokens(db, user)

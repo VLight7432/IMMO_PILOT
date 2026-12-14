@@ -576,10 +576,17 @@ export default function App() {
     }
     setLoading(true);
     getAccessTokenSilently()
-      .then(token => {
+      .then(async auth0Token => {
+        const response = await fetch(`${API}/api/v1/auth/session`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${auth0Token}` },
+        });
+        if (!response.ok) throw new Error(await apiError(response, t("sessionError")));
+        const session = await response.json() as { access_token?: string };
+        if (!session.access_token) throw new Error(t("sessionError"));
         setOrganizationResolved(false);
         setResolvedOrganizationId("");
-        setToken(token || "");
+        setToken(session.access_token);
       })
       .catch(error => {
         setToken("");
