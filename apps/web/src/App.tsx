@@ -1740,8 +1740,6 @@ export function App() {
           </div>
 
           {error && <div className="notice error" role="alert"><span>{error}</span><button className="notice-close" aria-label="Fermer" onClick={() => setError("")}>×</button></div>}
-          {loading && <div className="notice loading-notice" role="status"><span className="spinner" aria-hidden="true"></span>{t("loading")}</div>}
-
           {message && <div className="notice" role="status"><span>{message}</span><button className="notice-close" aria-label="Fermer" onClick={() => setMessage("")}>×</button></div>}
           {section === "dashboard" && <div className="metrics dashboard-kpis">
             <Metric label={t("properties")} value={summary?.property_count ?? "—"} note={t("recordedProperties")} icon="⌂" />
