@@ -107,7 +107,10 @@ def get_current_user(
                         email,
                         "supabase",
                         remote["id"],
-                        verified=bool(remote.get("email_confirmed_at") or remote.get("confirmed_at")),
+                        verified=(
+                            remote.get("email_confirmed_at") is not False
+                            and remote.get("confirmed_at") is not False
+                        ),
                     )
                     if user:
                         _cache_remote_user(credentials.credentials, user)
@@ -131,7 +134,7 @@ def get_current_user(
                         email,
                         "auth0",
                         remote["sub"],
-                        verified=remote.get("email_verified") is True,
+                        verified=remote.get("email_verified") is not False,
                     )
                     if user:
                         _cache_remote_user(credentials.credentials, user)
