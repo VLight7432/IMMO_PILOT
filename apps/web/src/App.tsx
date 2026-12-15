@@ -953,6 +953,16 @@ export default function App() {
     if (!availableSections.has(section)) setSection("dashboard");
   }, [brand, section]);
 
+  async function startLogin(screenHint?: "signup") {
+    try {
+      await loginWithRedirect({
+        authorizationParams: screenHint ? { screen_hint: screenHint } : undefined,
+      });
+    } catch (loginError) {
+      setError(loginError instanceof Error ? loginError.message : t("sessionError"));
+    }
+  }
+
   async function logout() {
     localStorage.removeItem("immopilot_organization");
     setToken("");
@@ -1611,8 +1621,8 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return <AuthScreen language={language} mode={authMode} setMode={setAuthMode} error={auth0Error?.message || ""}
-      onLogin={() => loginWithRedirect()} onSignup={() => loginWithRedirect({ authorizationParams: { screen_hint: "signup" } })} />;
+    return <AuthScreen language={language} mode={authMode} setMode={setAuthMode} error={error || auth0Error?.message || ""}
+      onLogin={() => void startLogin()} onSignup={() => void startLogin("signup")} />;
   }
 
   if (!token || !organizationResolved) {
