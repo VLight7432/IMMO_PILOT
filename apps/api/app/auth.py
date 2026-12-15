@@ -4,6 +4,7 @@ import secrets
 import base64
 import struct
 import time
+import logging
 from datetime import datetime
 import httpx
 from threading import Lock
@@ -16,6 +17,7 @@ from .database import get_db
 from .models import AccessToken, Membership, Organization, User, MfaFactor
 from .config import settings
 
+logger = logging.getLogger(__name__)
 security = HTTPBearer(auto_error=False)
 _REMOTE_USER_CACHE: dict[str, tuple[float, int]] = {}
 _REMOTE_USER_CACHE_LOCK = Lock()
@@ -100,6 +102,12 @@ def get_current_user(
                 response.raise_for_status()
                 remote = response.json()
                 email = (remote.get("email") or "").strip().lower()
+                logger.info(
+                    "Supabase identity response: has_email=%s has_subject=%s verified=%s",
+                    bool(email),
+                    bool(remote.get("id")),
+                    bool(remote.get("email_confirmed_at") or remote.get("confirmed_at")),
+                )
                 if email and remote.get("id"):
                     user = _sync_external_user(
                         db,
@@ -127,6 +135,12 @@ def get_current_user(
                 response.raise_for_status()
                 remote = response.json()
                 email = (remote.get("email") or "").strip().lower()
+                logger.info(
+                    "Auth0 identity response: has_email=%s has_subject=%s verified=%s",
+                    bool(email),
+                    bool(remote.get("sub")),
+                    remote.get("email_verified"),
+                )
                 if email and remote.get("sub"):
                     user = _sync_external_user(
                         db,
