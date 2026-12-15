@@ -1,5 +1,6 @@
 from pathlib import Path
 from uuid import uuid4
+import logging
 import shlex
 import subprocess
 import tempfile
@@ -17,8 +18,10 @@ from ..audit import record_audit
 from ..entitlements import enforce_storage_limit
 from ..schemas import DocumentRead
 from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
+from ..time_utils import utcnow
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
+logger = logging.getLogger(__name__)
 ALLOWED_TYPES = {"application/pdf", "image/png", "image/jpeg", "text/plain"}
 
 
@@ -70,12 +73,44 @@ def _remote_path(organization_id: int, filename: str) -> str:
     return f"{organization_id}/{uuid4().hex}-{Path(filename).name}"
 
 
+def _attempt_storage_delete(document: Document) -> tuple[bool, str | None]:
+    try:
+        if (
+            settings.supabase_url
+            and settings.supabase_service_role_key
+            and settings.document_storage_provider.lower() != "local"
+            and not Path(document.storage_path).is_file()
+        ):
+            response = httpx.delete(
+                f"{settings.supabase_url.rstrip('/')}/storage/v1/object/{settings.supabase_storage_bucket}",
+                headers={**_storage_headers(), "Content-Type": "application/json"},
+                json={"prefixes": [document.storage_path]},
+                timeout=10,
+            )
+            if response.status_code >= 300:
+                return False, f"storage_http_{response.status_code}"
+        else:
+            Path(document.storage_path).unlink(missing_ok=True)
+    except (OSError, httpx.HTTPError) as error:
+        return False, type(error).__name__
+    return True, None
+
+
+def _record_storage_attempt(document: Document, success: bool, error: str | None) -> None:
+    document.storage_delete_attempts += 1
+    document.storage_delete_status = "completed" if success else "failed"
+    document.storage_delete_error = error
+    document.storage_deleted_at = utcnow() if success else None
+
+
 @router.get("", response_model=list[DocumentRead])
 def list_documents(
     property_id: int | None = Query(default=None),
     contract_id: int | None = Query(default=None),
     content_type: str | None = Query(default=None),
     include_expired: bool = Query(default=False),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -95,7 +130,7 @@ def list_documents(
         )
     if context.site_id is not None:
         query = query.join(Property).filter(site_scope(context, Property.site_id))
-    return query.order_by(Document.created_at.desc()).all()
+    return query.order_by(Document.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("", response_model=DocumentRead, status_code=201)
@@ -190,19 +225,41 @@ def purge_expired_documents(
         Document.deleted_at.is_(None),
     ).all()
     for document in expired:
-        if settings.supabase_url and settings.supabase_service_role_key and settings.document_storage_provider.lower() != "local" and not Path(document.storage_path).is_file():
-            response = httpx.delete(
-                f"{settings.supabase_url.rstrip('/')}/storage/v1/object/{settings.supabase_storage_bucket}",
-                headers={**_storage_headers(), "Content-Type": "application/json"},
-                json={"prefixes": [document.storage_path]}, timeout=10,
-            )
-            if response.status_code >= 300:
-                raise HTTPException(502, "Échec de purge du document distant.")
-        else:
-            Path(document.storage_path).unlink(missing_ok=True)
-        document.deleted_at = datetime.utcnow()
+        document.deleted_at = utcnow()
+        document.storage_delete_status = "pending"
         record_audit(db, context, "purge", "document", document.id)
     db.commit()
+    for document in expired:
+        success, error = _attempt_storage_delete(document)
+        _record_storage_attempt(document, success, error)
+        if not success:
+            logger.warning("Document storage cleanup pending: document_id=%s error=%s", document.id, error)
+    db.commit()
+
+
+@router.post("/storage-cleanup")
+def retry_storage_cleanup(
+    limit: int = Query(default=100, ge=1, le=500),
+    context: TenantContext = Depends(require_roles("administrateur")),
+    db: Session = Depends(get_db),
+):
+    documents = db.query(Document).filter(
+        Document.organization_id == context.organization_id,
+        Document.deleted_at.is_not(None),
+        Document.storage_delete_status != "completed",
+    ).order_by(Document.deleted_at.asc()).limit(limit).all()
+    completed = 0
+    failed = 0
+    for document in documents:
+        success, error = _attempt_storage_delete(document)
+        _record_storage_attempt(document, success, error)
+        if success:
+            completed += 1
+        else:
+            failed += 1
+            logger.warning("Document storage cleanup retry failed: document_id=%s error=%s", document.id, error)
+    db.commit()
+    return {"processed": len(documents), "completed": completed, "failed": failed}
 
 
 @router.get("/{document_id}/download")
@@ -251,16 +308,12 @@ def delete_document(
     document = query.first()
     if not document:
         raise HTTPException(404, "Document introuvable.")
-    if settings.supabase_url and settings.supabase_service_role_key and settings.document_storage_provider.lower() != "local" and not Path(document.storage_path).is_file():
-        response = httpx.delete(
-            f"{settings.supabase_url.rstrip('/')}/storage/v1/object/{settings.supabase_storage_bucket}",
-            headers={**_storage_headers(), "Content-Type": "application/json"},
-            json={"prefixes": [document.storage_path]}, timeout=10,
-        )
-        if response.status_code >= 300:
-            raise HTTPException(502, "Échec de suppression du document distant.")
-    else:
-        Path(document.storage_path).unlink(missing_ok=True)
-    db.delete(document)
+    document.deleted_at = utcnow()
+    document.storage_delete_status = "pending"
     record_audit(db, context, "delete", "document", document.id)
+    db.commit()
+    success, error = _attempt_storage_delete(document)
+    _record_storage_attempt(document, success, error)
+    if not success:
+        logger.warning("Document storage cleanup pending: document_id=%s error=%s", document.id, error)
     db.commit()

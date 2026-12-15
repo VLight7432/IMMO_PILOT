@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth0 } from "@auth0/auth0-react";
 import type { FormEvent } from "react";
+import { API_BASE_URL, apiFetch, bearerHeaders } from "./api/client";
+import ErrorBoundary from "./ErrorBoundary";
 
 type Brand = "PUBLIC" | "BUSINESS" | "HOME" | "AGENCY";
 type Summary = {
@@ -99,7 +101,7 @@ type ServiceRequestStatus = "open" | "in_progress" | "resolved" | "closed";
 type ServiceRequest = { id: number; property_id: number; lease_id: number; title: string; description: string; category: ServiceRequestCategory; priority: ServiceRequestPriority; status: ServiceRequestStatus; requester_user_id: number; created_at: string; updated_at: string };
 type PortalOverviewWithRole = PortalOverview & { role?: "owner" | "tenant" };
 type GuidedAction = { title: string; detail: string; section: string; priority: "high" | "normal" };
-const API = import.meta.env.VITE_API_URL || "http://localhost:8001";
+const API = API_BASE_URL;
 const assetUrl = (path: string) => `${import.meta.env.BASE_URL}${path}`;
 const stripePlanImages: Record<string, string> = {
   PUBLIC: assetUrl("offer-public.jpg"),
@@ -422,7 +424,7 @@ const copy: Record<Brand, { name: string; taglineKey: string; descriptionKey: st
   }
 };
 
-export default function App() {
+export function App() {
   const {
     error: auth0Error,
     getAccessTokenSilently,
@@ -557,14 +559,19 @@ export default function App() {
   const t = (key: string) => (translations[language][key] || translations.en[key] || key);
 
   async function apiError(response: Response, fallback: string) {
+    const requestId = response.headers.get("X-Request-ID");
     try {
       const payload = await response.json() as { detail?: string | { msg?: string }[] };
-      if (typeof payload.detail === "string") return payload.detail;
-      if (Array.isArray(payload.detail)) return payload.detail.map(item => item.msg || t("invalidData")).join(", ");
+      if (typeof payload.detail === "string") return requestId ? `${payload.detail} [Réf. ${requestId}]` : payload.detail;
+      if (Array.isArray(payload.detail)) {
+        const detail = payload.detail.map(item => item.msg || t("invalidData")).join(", ");
+        return requestId ? `${detail} [Réf. ${requestId}]` : detail;
+      }
     } catch {
       // Keep the HTTP status when the server does not return JSON.
     }
-    return `${fallback} (HTTP ${response.status}).`;
+
+    return `${fallback} (HTTP ${response.status})${requestId ? ` [Réf. ${requestId}]` : ""}.`;
   }
 
   useEffect(() => {
@@ -580,9 +587,10 @@ export default function App() {
     setSessionFailed(false);
     getAccessTokenSilently()
       .then(async auth0Token => {
-        const response = await fetch(`${API}/api/v1/auth/session`, {
+        if (!auth0Token) throw new Error(t("sessionError"));
+        const response = await apiFetch("/api/v1/auth/session", {
           method: "POST",
-          headers: { Authorization: `Bearer ${auth0Token}` },
+          headers: bearerHeaders(auth0Token),
         });
         if (!response.ok) throw new Error(await apiError(response, t("sessionError")));
         const session = await response.json() as { access_token?: string };
@@ -610,7 +618,7 @@ export default function App() {
     setPortalRequests([]);
     let active = true;
     const headers = { Authorization: `Bearer ${token}` };
-    fetch(`${API}/api/v1/organizations`, { headers })
+    apiFetch("/api/v1/organizations", { headers })
       .then(async response => response.ok ? response.json() : Promise.reject(new Error(await apiError(response, t("organizationLoadError")))))
       .then((organizations: Organization[]) => {
         if (!active) return;
@@ -637,17 +645,17 @@ export default function App() {
   async function askAssistant(event: FormEvent) {
     event.preventDefault();
     if (!assistantQuestion.trim()) return;
-    const response = await fetch(`${API}/api/v1/assistant?question=${encodeURIComponent(assistantQuestion)}`, {
-      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch(`/api/v1/assistant?question=${encodeURIComponent(assistantQuestion)}`, {
+      headers: bearerHeaders(token, organizationId),
     });
     if (!response.ok) { setError(await apiError(response, t("assistantUnavailable"))); return; }
     setAssistantResponse(await response.json() as AssistantResponse);
   }
 
   async function createAgencyRecord(path: string, payload: object) {
-    const response = await fetch(`${API}/api/v1/agency/${path}`, {
+    const response = await apiFetch(`/api/v1/agency/${path}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId, "Content-Type": "application/json" },
+      headers: { ...bearerHeaders(token, organizationId), "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     if (!response.ok) { setError(await apiError(response, t("dataLoadError"))); return null; }
@@ -700,7 +708,7 @@ export default function App() {
     let active = true;
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
     const fetchJSON = async <T,>(url: string): Promise<T> => {
-      const response = await fetch(url, { headers });
+      const response = await apiFetch(url, { headers });
       if (response.status === 401) throw new Error("SESSION_EXPIRED");
       if (!response.ok) {
         const detail = await apiError(response, t("dataLoadError"));
@@ -778,24 +786,24 @@ export default function App() {
     if (section === "dashboard") return;
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
     const requests: Array<Promise<unknown>> = [
-      fetch(`${API}/api/v1/maintenance`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("maintenance"))),
-      fetch(`${API}/api/v1/expenses`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("expenses"))),
-      fetch(`${API}/api/v1/organizations/${organizationId}/sites`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("sites"))),
-      fetch(`${API}/api/v1/organizations/${organizationId}/members`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("members"))),
-      fetch(`${API}/api/v1/documents`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("documents"))),
-      fetch(`${API}/api/v1/subscriptions/current`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("subscription"))),
-      fetch(`${API}/api/v1/billing/plans`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("plans"))),
+      apiFetch("/api/v1/maintenance", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("maintenance"))),
+      apiFetch("/api/v1/expenses", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("expenses"))),
+      apiFetch(`/api/v1/organizations/${organizationId}/sites`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("sites"))),
+      apiFetch(`/api/v1/organizations/${organizationId}/members`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("members"))),
+      apiFetch("/api/v1/documents", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("documents"))),
+      apiFetch("/api/v1/subscriptions/current", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("subscription"))),
+      apiFetch("/api/v1/billing/plans", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("plans"))),
     ];
     if (brand === "HOME") {
       requests.push(
-        fetch(`${API}/api/v1/home/loans`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("loans"))),
-        fetch(`${API}/api/v1/home/leases`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("leases"))),
+        apiFetch("/api/v1/home/loans", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("loans"))),
+        apiFetch("/api/v1/home/leases", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("leases"))),
       );
     }
     if (brand === "BUSINESS") {
       requests.push(
-        fetch(`${API}/api/v1/business/costs`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("business-costs"))),
-        fetch(`${API}/api/v1/business/costs/summary?currency=${currency}`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("business-cost-summary"))),
+        apiFetch("/api/v1/business/costs", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("business-costs"))),
+        apiFetch(`/api/v1/business/costs/summary?currency=${currency}`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("business-cost-summary"))),
       );
     }
     Promise.allSettled(requests).then(results => {
@@ -836,7 +844,7 @@ export default function App() {
     if (businessCostActivityFilter !== "all") params.set("activity", businessCostActivityFilter);
     if (businessCostStartFilter) params.set("start_date", businessCostStartFilter);
     if (businessCostEndFilter) params.set("end_date", businessCostEndFilter);
-    fetch(`${API}/api/v1/business/costs/summary?${params.toString()}`, { headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId } })
+    apiFetch(`/api/v1/business/costs/summary?${params.toString()}`, { headers: bearerHeaders(token, organizationId) })
       .then(response => response.ok ? response.json() as Promise<BusinessCostSummary> : Promise.reject(new Error(t("dataLoadError"))))
       .then(payload => { if (active) setBusinessCostSummary(payload); })
       .catch(error => { if (active) setError(error instanceof Error ? error.message : t("dataLoadError")); });
@@ -848,13 +856,13 @@ export default function App() {
     let active = true;
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
     Promise.all([
-      fetch(`${API}/api/v1/agency/dashboard`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
-      fetch(`${API}/api/v1/agency/contacts`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
-      fetch(`${API}/api/v1/agency/opportunities`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
-      fetch(`${API}/api/v1/agency/mandates`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
-      fetch(`${API}/api/v1/agency/tasks?status=open`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
-      fetch(`${API}/api/v1/analytics/agency`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
-      fetch(`${API}/api/v1/agency/action-plan`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
+      apiFetch("/api/v1/agency/dashboard", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
+      apiFetch("/api/v1/agency/contacts", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
+      apiFetch("/api/v1/agency/opportunities", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
+      apiFetch("/api/v1/agency/mandates", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
+      apiFetch("/api/v1/agency/tasks?status=open", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
+      apiFetch("/api/v1/analytics/agency", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
+      apiFetch("/api/v1/agency/action-plan", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError")))),
     ]).then(([dashboard, contacts, opportunities, mandates, tasks, analytics, actionPlan]) => {
       if (!active) return;
       setAgencyDashboard(dashboard as AgencyDashboard);
@@ -873,7 +881,7 @@ export default function App() {
     let active = true;
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
     const loadPortal = async () => {
-      const ownerResponse = await fetch(`${API}/api/v1/portals/owner/overview`, { headers });
+      const ownerResponse = await apiFetch("/api/v1/portals/owner/overview", { headers });
       if (ownerResponse.ok) {
         if (active) setPortalOverview(await ownerResponse.json() as PortalOverviewWithRole);
         return;
@@ -881,7 +889,7 @@ export default function App() {
       if (![403, 404].includes(ownerResponse.status)) {
         throw new Error(await apiError(ownerResponse, t("dataLoadError")));
       }
-      const tenantResponse = await fetch(`${API}/api/v1/portals/tenant/overview`, { headers });
+      const tenantResponse = await apiFetch("/api/v1/portals/tenant/overview", { headers });
       if (tenantResponse.ok) {
         if (active) setPortalOverview(await tenantResponse.json() as PortalOverviewWithRole);
         return;
@@ -905,7 +913,7 @@ export default function App() {
     let active = true;
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
     const endpoint = portalOverview.role === "owner" ? "staff" : "tenant";
-    fetch(`${API}/api/v1/portals/${endpoint}/requests`, { headers })
+    apiFetch(`/api/v1/portals/${endpoint}/requests`, { headers })
       .then(response => response.ok ? response.json() as Promise<ServiceRequest[]> : Promise.reject(new Error("requests-unavailable")))
       .then(requests => { if (active) setPortalRequests(requests); })
       .catch(() => { if (active) setPortalRequests([]); });
@@ -915,7 +923,7 @@ export default function App() {
   useEffect(() => {
     if (!token || !organizationId || !organizationResolved || resolvedOrganizationId !== organizationId) return;
     let active = true;
-    fetch(`${API}/api/v1/billing/entitlements`, { headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId } })
+    apiFetch("/api/v1/billing/entitlements", { headers: bearerHeaders(token, organizationId) })
       .then(response => response.ok ? response.json() : Promise.reject(new Error(t("dataLoadError"))))
       .then(payload => { if (active) setEntitlements(payload as Entitlements); })
       .catch(error => setError(error instanceof Error ? error.message : t("dataLoadError")));
@@ -927,8 +935,8 @@ export default function App() {
     let active = true;
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
     Promise.allSettled([
-      fetch(`${API}/api/v1/operations/readiness`, { headers }),
-      fetch(`${API}/api/v1/operations/compliance-readiness`, { headers }),
+      apiFetch("/api/v1/operations/readiness", { headers }),
+      apiFetch("/api/v1/operations/compliance-readiness", { headers }),
     ]).then(async ([readinessResult, complianceResult]) => {
       if (readinessResult.status === "fulfilled" && readinessResult.value.ok) {
         if (active) setReadiness(await readinessResult.value.json() as Readiness);
@@ -971,7 +979,19 @@ export default function App() {
   }
 
   async function logout() {
+    const currentToken = token;
+    if (currentToken) {
+      try {
+        await apiFetch("/api/v1/auth/logout", {
+          method: "POST",
+          headers: bearerHeaders(currentToken),
+        });
+      } catch {
+        // Continue local logout when the API is unavailable.
+      }
+    }
     localStorage.removeItem("immopilot_organization");
+    localStorage.removeItem("immopilot_token");
     setToken("");
     setOrganizationId("");
     setOrganizationResolved(false);
@@ -980,8 +1000,8 @@ export default function App() {
   }
 
   async function downloadExport(resource: "properties" | "expenses", extension: "csv" | "xlsx" | "pdf") {
-    const response = await fetch(`${API}/api/v1/exports/${resource}.${extension}?brand=${brand}`, {
-      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId }
+    const response = await apiFetch(`/api/v1/exports/${resource}.${extension}?brand=${brand}`, {
+      headers: bearerHeaders(token, organizationId)
     });
     if (!response.ok) { setMessage(t("exportUnavailable")); return; }
     const blob = await response.blob();
@@ -994,8 +1014,8 @@ export default function App() {
   }
 
   async function exportPersonalData() {
-    const response = await fetch(`${API}/api/v1/auth/me/export`, {
-      headers: { Authorization: `Bearer ${token}` }
+    const response = await apiFetch("/api/v1/auth/me/export", {
+      headers: bearerHeaders(token)
     });
     if (!response.ok) { setError(await apiError(response, t("personalExportError"))); return; }
     const blob = new Blob([JSON.stringify(await response.json(), null, 2)], { type: "application/json" });
@@ -1010,9 +1030,9 @@ export default function App() {
 
   async function erasePersonalData() {
     if (!window.confirm(t("confirmDeleteAccount"))) return;
-    const response = await fetch(`${API}/api/v1/auth/me`, {
+    const response = await apiFetch("/api/v1/auth/me", {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` }
+      headers: bearerHeaders(token)
     });
     if (!response.ok) { setError(await apiError(response, t("personalDeleteError"))); return; }
     await logout();
@@ -1020,8 +1040,8 @@ export default function App() {
 
   async function addProperty(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/properties`, {
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch("/api/v1/properties", {
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       method: "POST",
       body: JSON.stringify({ ...newProperty, brand, surface_m2: Number(newProperty.surface_m2) || 0 })
     });
@@ -1072,9 +1092,9 @@ export default function App() {
       occupant_count: editingProperty.occupant_count ? Number(editingProperty.occupant_count) : null,
       acquisition_date: editingProperty.acquisition_date || null,
     };
-    const response = await fetch(`${API}/api/v1/properties/${editingPropertyId}`, {
+    const response = await apiFetch(`/api/v1/properties/${editingPropertyId}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
@@ -1089,8 +1109,8 @@ export default function App() {
 
   async function addExpense(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/expenses`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch("/api/v1/expenses", {
+      method: "POST", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({
         ...newExpense,
         property_id: Number(newExpense.property_id),
@@ -1109,9 +1129,9 @@ export default function App() {
 
   async function addContract(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/contracts`, {
+    const response = await apiFetch("/api/v1/contracts", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({
         ...newContract,
         property_id: Number(newContract.property_id),
@@ -1130,9 +1150,9 @@ export default function App() {
   async function updateContract(event: FormEvent) {
     event.preventDefault();
     if (!editingContract) return;
-    const response = await fetch(`${API}/api/v1/contracts/${editingContract.id}`, {
+    const response = await apiFetch(`/api/v1/contracts/${editingContract.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({
         ...editingContract,
         amount: Number(editingContract.amount) || 0,
@@ -1148,9 +1168,9 @@ export default function App() {
 
   async function deleteContract(contract: Contract) {
     if (!window.confirm("Supprimer ce contrat ?")) return;
-    const response = await fetch(`${API}/api/v1/contracts/${contract.id}`, {
+    const response = await apiFetch(`/api/v1/contracts/${contract.id}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: bearerHeaders(token, organizationId),
     });
     if (!response.ok) { setError(await apiError(response, t("dataLoadError"))); return; }
     setContracts(items => items.filter(item => item.id !== contract.id));
@@ -1160,9 +1180,9 @@ export default function App() {
   async function updateExpense(event: FormEvent) {
     event.preventDefault();
     if (!editingExpense) return;
-    const response = await fetch(`${API}/api/v1/expenses/${editingExpense.id}`, {
+    const response = await apiFetch(`/api/v1/expenses/${editingExpense.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify(editingExpense),
     });
     if (!response.ok) { setError(await apiError(response, t("saveExpenseError"))); return; }
@@ -1174,9 +1194,9 @@ export default function App() {
 
   async function deleteExpense(expense: Expense) {
     if (!window.confirm(`${t("delete")} ?`)) return;
-    const response = await fetch(`${API}/api/v1/expenses/${expense.id}`, {
+    const response = await apiFetch(`/api/v1/expenses/${expense.id}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: bearerHeaders(token, organizationId),
     });
     if (!response.ok) { setError(await apiError(response, t("saveExpenseError"))); return; }
     setExpenses(items => items.filter(item => item.id !== expense.id));
@@ -1185,8 +1205,8 @@ export default function App() {
 
   async function addSite(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/organizations/${organizationId}/sites`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch(`/api/v1/organizations/${organizationId}/sites`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify(newSite)
     });
     if (!response.ok) { setMessage(await apiError(response, t("createSiteError"))); return; }
@@ -1196,9 +1216,9 @@ export default function App() {
   async function updateSite(event: FormEvent) {
     event.preventDefault();
     if (!editingSite) return;
-    const response = await fetch(`${API}/api/v1/organizations/${organizationId}/sites/${editingSite.id}`, {
+    const response = await apiFetch(`/api/v1/organizations/${organizationId}/sites/${editingSite.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ name: editingSite.name, code: editingSite.code, site_type: editingSite.site_type, parent_id: editingSite.parent_id }),
     });
     if (!response.ok) { setMessage(await apiError(response, "Impossible de modifier le site.")); return; }
@@ -1210,8 +1230,8 @@ export default function App() {
 
   async function inviteMember(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/organizations/${organizationId}/members`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch(`/api/v1/organizations/${organizationId}/members`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify(newMember)
     });
     if (!response.ok) { setMessage((await response.json()).detail || t("addMemberError")); return; }
@@ -1220,8 +1240,8 @@ export default function App() {
 
   async function addMaintenance(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/maintenance`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch("/api/v1/maintenance", {
+      method: "POST", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ ...newMaintenance, property_id: Number(newMaintenance.property_id), estimated_cost: Number(newMaintenance.estimated_cost) || 0, due_date: newMaintenance.due_date || null })
     });
     if (!response.ok) { setMessage(t("createMaintenanceError")); return; }
@@ -1231,8 +1251,8 @@ export default function App() {
   async function addLoan(event: FormEvent) {
     event.preventDefault();
     const principal = Number(newLoan.principal) || 0;
-    const response = await fetch(`${API}/api/v1/home/loans`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch("/api/v1/home/loans", {
+      method: "POST", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ ...newLoan, property_id: Number(newLoan.property_id), principal, outstanding_principal: Number(newLoan.outstanding_principal) || principal, monthly_payment: Number(newLoan.monthly_payment) || 0, next_payment_date: newLoan.next_payment_date || null })
     });
     if (!response.ok) { setMessage(t("saveLoanError")); return; }
@@ -1241,8 +1261,8 @@ export default function App() {
 
   async function addBusinessCost(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/business/costs`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch("/api/v1/business/costs", {
+      method: "POST", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ ...newBusinessCost, employee_count: Number(newBusinessCost.employee_count) || 0, amount: Number(newBusinessCost.amount) || 0 })
     });
     if (!response.ok) { setMessage(await apiError(response, t("saveBusinessCostError"))); return; }
@@ -1253,9 +1273,9 @@ export default function App() {
   async function updateBusinessCost(event: FormEvent) {
     event.preventDefault();
     if (!editingBusinessCost) return;
-    const response = await fetch(`${API}/api/v1/business/costs/${editingBusinessCost.id}`, {
+    const response = await apiFetch(`/api/v1/business/costs/${editingBusinessCost.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ ...editingBusinessCost, amount: Number(editingBusinessCost.amount), employee_count: Number(editingBusinessCost.employee_count) }),
     });
     if (!response.ok) { setMessage(await apiError(response, t("saveBusinessCostError"))); return; }
@@ -1267,9 +1287,9 @@ export default function App() {
 
   async function deleteBusinessCost(cost: BusinessCost) {
     if (!window.confirm("Supprimer ce coût d’activité ?")) return;
-    const response = await fetch(`${API}/api/v1/business/costs/${cost.id}`, {
+    const response = await apiFetch(`/api/v1/business/costs/${cost.id}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: bearerHeaders(token, organizationId),
     });
     if (!response.ok) { setMessage(await apiError(response, t("saveBusinessCostError"))); return; }
     setBusinessCosts(items => items.filter(item => item.id !== cost.id));
@@ -1278,8 +1298,8 @@ export default function App() {
 
   async function addLease(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/home/leases`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch("/api/v1/home/leases", {
+      method: "POST", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ ...newLease, property_id: Number(newLease.property_id), monthly_rent: Number(newLease.monthly_rent) || 0, end_date: newLease.end_date || null })
     });
     if (!response.ok) { setMessage(await apiError(response, t("saveLeaseError"))); return; }
@@ -1291,9 +1311,9 @@ export default function App() {
   async function updateLease(event: FormEvent) {
     event.preventDefault();
     if (!editingLease) return;
-    const response = await fetch(`${API}/api/v1/home/leases/${editingLease.id}`, {
+    const response = await apiFetch(`/api/v1/home/leases/${editingLease.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ tenant_name: editingLease.tenant_name, tenant_email: editingLease.tenant_email, monthly_rent: Number(editingLease.monthly_rent), start_date: editingLease.start_date, end_date: editingLease.end_date, status: editingLease.status }),
     });
     if (!response.ok) { setMessage(await apiError(response, t("saveLeaseError"))); return; }
@@ -1305,7 +1325,7 @@ export default function App() {
 
   async function deleteLease(lease: Lease) {
     if (!window.confirm("Supprimer ce bail ?")) return;
-    const response = await fetch(`${API}/api/v1/home/leases/${lease.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId } });
+    const response = await apiFetch(`/api/v1/home/leases/${lease.id}`, { method: "DELETE", headers: bearerHeaders(token, organizationId) });
     if (!response.ok) { setMessage(await apiError(response, t("saveLeaseError"))); return; }
     setLeases(items => items.filter(item => item.id !== lease.id));
     setMessage("Bail supprimé.");
@@ -1313,9 +1333,9 @@ export default function App() {
 
   async function addPortalRequest(event: FormEvent) {
     event.preventDefault();
-    const response = await fetch(`${API}/api/v1/portals/tenant/requests`, {
+    const response = await apiFetch("/api/v1/portals/tenant/requests", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ ...newPortalRequest, property_id: Number(newPortalRequest.property_id) }),
     });
     if (!response.ok) { setError(await apiError(response, t("dataLoadError"))); return; }
@@ -1327,9 +1347,9 @@ export default function App() {
 
   async function updatePortalRequestStatus(item: ServiceRequest, status: ServiceRequestStatus) {
     if (status === item.status) return;
-    const response = await fetch(`${API}/api/v1/portals/staff/requests/${item.id}`, {
+    const response = await apiFetch(`/api/v1/portals/staff/requests/${item.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ status }),
     });
     if (!response.ok) { setError(await apiError(response, t("dataLoadError"))); return; }
@@ -1344,7 +1364,7 @@ export default function App() {
     const body = new FormData(); body.append("file", file.files[0]);
     const query = new URLSearchParams({ retention_days: retentionDays });
     if (documentUploadProperty) query.set("property_id", documentUploadProperty);
-    const response = await fetch(`${API}/api/v1/documents?${query.toString()}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId }, body });
+    const response = await apiFetch(`/api/v1/documents?${query.toString()}`, { method: "POST", headers: bearerHeaders(token, organizationId), body });
     if (!response.ok) { setMessage(await apiError(response, t("uploadDocumentError"))); return; }
     setDocuments([await response.json() as DocumentItem, ...documents]); setDocumentUploadProperty(""); setSection("documents");
   }
@@ -1357,9 +1377,9 @@ export default function App() {
     if (!file.files?.[0]) return;
     const body = new FormData();
     body.append("file", file.files[0]);
-    const response = await fetch(`${API}/api/v1/imports/${resource}`, {
+    const response = await apiFetch(`/api/v1/imports/${resource}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: bearerHeaders(token, organizationId),
       body,
     });
     if (!response.ok) { setError(await apiError(response, t("importFileError"))); return; }
@@ -1383,9 +1403,9 @@ export default function App() {
       setError("Renseignez des montants et un horizon valides pour chaque scénario.");
       return;
     }
-    const response = await fetch(`${API}/api/v1/scenarios/compare`, {
+    const response = await apiFetch("/api/v1/scenarios/compare", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({
         scenarios,
       }),
@@ -1406,9 +1426,9 @@ export default function App() {
       setError("Renseignez des montants et un horizon valides avant l’enregistrement.");
       return;
     }
-    const response = await fetch(`${API}/api/v1/scenarios`, {
+    const response = await apiFetch("/api/v1/scenarios", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({
         name: scenario.name,
         reference_cost: referenceCost,
@@ -1424,9 +1444,9 @@ export default function App() {
   }
 
   async function updateRecommendationStatus(recommendationId: number, status: string) {
-    const response = await fetch(`${API}/api/v1/recommendations/${recommendationId}`, {
+    const response = await apiFetch(`/api/v1/recommendations/${recommendationId}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ status }),
     });
     if (!response.ok) { setError(await apiError(response, "Impossible de mettre à jour la recommandation")); return; }
@@ -1440,9 +1460,9 @@ export default function App() {
     const offers = type === "insurance"
       ? insuranceOffers.map(offer => ({ ...offer, annual_premium: Number(offer.annual_premium) || 0, deductible: Number(offer.deductible) || 0, expected_claims: Number(offer.expected_claims) || 0, coverage_score: Number(offer.coverage_score) || 0 }))
       : energyOffers.map(offer => ({ ...offer, annual_cost: Number(offer.annual_cost) || 0, setup_cost: Number(offer.setup_cost) || 0, renewable_score: Number(offer.renewable_score) || 0 }));
-    const response = await fetch(`${API}/api/v1/comparators/${type}`, {
+    const response = await apiFetch(`/api/v1/comparators/${type}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify(offers),
     });
     if (!response.ok) { setError(await apiError(response, "Comparaison impossible")); return; }
@@ -1451,35 +1471,44 @@ export default function App() {
   }
 
   async function purgeExpiredDocuments() {
-    const response = await fetch(`${API}/api/v1/documents/purge-expired`, {
-      method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId }
+    const response = await apiFetch("/api/v1/documents/purge-expired", {
+      method: "POST", headers: bearerHeaders(token, organizationId)
     });
     if (!response.ok) { setMessage("Impossible de purger les documents expirés."); return; }
     setMessage("Les documents expirés ont été purgés.");
     setDocuments(documents.filter(document => !document.retention_until || document.retention_until >= new Date().toISOString().slice(0, 10)));
   }
 
+  async function retryDocumentStorageCleanup() {
+    const response = await apiFetch("/api/v1/documents/storage-cleanup", {
+      method: "POST", headers: bearerHeaders(token, organizationId)
+    });
+    if (!response.ok) { setMessage("Impossible de relancer le nettoyage documentaire."); return; }
+    const result = await response.json() as { processed: number; completed: number; failed: number };
+    setMessage(`Nettoyage documentaire : ${result.completed} terminé(s), ${result.failed} en échec.`);
+  }
+
   async function deleteDocument(documentId: number) {
-    const response = await fetch(`${API}/api/v1/documents/${documentId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId } });
+    const response = await apiFetch(`/api/v1/documents/${documentId}`, { method: "DELETE", headers: bearerHeaders(token, organizationId) });
     if (!response.ok) { setMessage("Impossible de supprimer le document."); return; }
     setDocuments(documents.filter(document => document.id !== documentId));
   }
 
   async function deactivateMember(memberId: number) {
-    const response = await fetch(`${API}/api/v1/organizations/${organizationId}/members/${memberId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId } });
+    const response = await apiFetch(`/api/v1/organizations/${organizationId}/members/${memberId}`, { method: "DELETE", headers: bearerHeaders(token, organizationId) });
     if (!response.ok) { setMessage("Impossible de désactiver le membre."); return; }
     setMembers(members.map(member => member.id === memberId ? { ...member, is_active: false } : member));
   }
 
   async function deactivateSite(siteId: number) {
-    const response = await fetch(`${API}/api/v1/organizations/${organizationId}/sites/${siteId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId } });
+    const response = await apiFetch(`/api/v1/organizations/${organizationId}/sites/${siteId}`, { method: "DELETE", headers: bearerHeaders(token, organizationId) });
     if (!response.ok) { setMessage("Impossible de désactiver le site."); return; }
     setSites(sites.filter(site => site.id !== siteId));
   }
 
   async function completeMaintenance(item: Maintenance) {
-    const response = await fetch(`${API}/api/v1/maintenance/${item.id}`, {
-      method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch(`/api/v1/maintenance/${item.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ property_id: item.property_id, title: item.title, status: "completed", priority: item.priority, estimated_cost: item.estimated_cost, currency: item.currency })
     });
     if (!response.ok) { setMessage("Impossible de mettre à jour la maintenance."); return; }
@@ -1487,8 +1516,8 @@ export default function App() {
   }
 
   async function updateSubscription(plan: string) {
-    const response = await fetch(`${API}/api/v1/subscriptions/current`, {
-      method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId },
+    const response = await apiFetch("/api/v1/subscriptions/current", {
+      method: "PATCH", headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
       body: JSON.stringify({ plan })
     });
     if (!response.ok) { setMessage("Impossible de mettre à jour l’abonnement."); return; }
@@ -1504,8 +1533,8 @@ export default function App() {
       cancel_url: `${window.location.origin}?billing=cancelled`,
     });
     try {
-      const response = await fetch(`${API}/api/v1/billing/checkout?${query}`, {
-        method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId }
+      const response = await apiFetch(`/api/v1/billing/checkout?${query}`, {
+        method: "POST", headers: bearerHeaders(token, organizationId)
       });
       if (!response.ok) { setMessage(await apiError(response, "Impossible d’ouvrir le paiement Stripe.")); return; }
       const result = await response.json() as { url?: string };
@@ -1518,8 +1547,8 @@ export default function App() {
 
   async function deleteOrganization() {
     if (!window.confirm(t("confirmDeleteOrganization"))) return;
-    const response = await fetch(`${API}/api/v1/organizations/${organizationId}`, {
-      method: "DELETE", headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId }
+    const response = await apiFetch(`/api/v1/organizations/${organizationId}`, {
+      method: "DELETE", headers: bearerHeaders(token, organizationId)
     });
     if (!response.ok) { setMessage("Impossible de supprimer l’organisation."); return; }
     await logout();
@@ -1533,8 +1562,8 @@ export default function App() {
   }
 
   async function downloadDocument(document: DocumentItem) {
-    const response = await fetch(`${API}/api/v1/documents/${document.id}/download`, {
-      headers: { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId }
+    const response = await apiFetch(`/api/v1/documents/${document.id}/download`, {
+      headers: bearerHeaders(token, organizationId)
     });
     if (!response.ok) { setMessage("Impossible d’ouvrir le document."); return; }
     const contentType = response.headers.get("content-type") || "";
@@ -1900,6 +1929,7 @@ export default function App() {
               {importResult && <div className="import-summary"><strong>Résultat de l’import</strong><span>{importResult.detected_rows} détectée(s) · {importResult.imported_rows} importée(s) · {importResult.rejected_rows} rejetée(s) · {importResult.duplicate_potentials} doublon(s) potentiel(s)</span>{importResult.ocr_required && <span>OCR requis pour ce PDF : aucun texte extractible n’a été détecté.</span>}{importResult.rejections.length > 0 && <ul>{importResult.rejections.map(item => <li key={`${item.line}-${item.reason}`}>Ligne {item.line} : {item.reason}</li>)}</ul>}</div>}
               <div className="property-filters"><input placeholder="Rechercher un fichier…" value={documentSearch} onChange={event => setDocumentSearch(event.target.value)} /><select aria-label="Filtrer par type" value={documentTypeFilter} onChange={event => setDocumentTypeFilter(event.target.value)}><option value="all">Tous les types</option>{Array.from(new Set(documents.map(document => document.content_type))).map(type => <option key={type} value={type}>{type}</option>)}</select><select aria-label="Filtrer par bien" value={documentPropertyFilter} onChange={event => setDocumentPropertyFilter(event.target.value)}><option value="all">Tous les biens</option>{properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}</select></div>
               <button className="secondary-button" onClick={purgeExpiredDocuments}>Purger les documents expirés</button>
+              <button className="secondary-button" onClick={retryDocumentStorageCleanup}>Relancer le stockage</button>
               <div className="property-list">{visibleDocuments.map(document => {
                 const property = properties.find(item => item.id === document.property_id);
                 const expiring = Boolean(document.retention_until && document.retention_until >= today && document.retention_until <= new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
@@ -2166,6 +2196,14 @@ function AuthLoadingScreen({ message }: { message: string }) {
       <p>{message}</p>
     </section>
   </main>;
+}
+
+export default function AppWithErrorBoundary() {
+  return (
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  );
 }
 
 function AuthScreen({

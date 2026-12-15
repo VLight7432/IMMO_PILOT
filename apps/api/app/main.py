@@ -1,11 +1,16 @@
 import logging
+from time import perf_counter
+from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.orm import Session
 from .config import settings
 from .database import Base, engine, ensure_legacy_columns
+from .database import get_db
 from . import models
 from .routers import properties, expenses, dashboard, contracts, recommendations, auth, organizations, imports, exports, alerts, documents, subscriptions, sites, finance, scenarios, billing, operations, business, audit, comparators, accounting, agency, readiness, events, rental_ledger, bank_reconciliation, analytics, portals
 
@@ -47,11 +52,23 @@ app = FastAPI(
 
 
 @app.exception_handler(OperationalError)
-def database_error_handler(_, exception):
+def database_error_handler(request: Request, exception):
     logger.exception("Database operation failed", exc_info=exception)
     return JSONResponse(
         status_code=503,
         content={"detail": "Base de données indisponible. Vérifiez la configuration Supabase de l'API."},
+        headers={"X-Request-ID": getattr(request.state, "request_id", str(uuid4()))},
+    )
+
+
+@app.exception_handler(Exception)
+def unhandled_error_handler(request: Request, exception):
+    request_id = getattr(request.state, "request_id", str(uuid4()))
+    logger.exception("Unhandled API error request_id=%s", request_id, exc_info=exception)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Erreur interne du serveur.", "request_id": request_id},
+        headers={"X-Request-ID": request_id},
     )
 
 app.add_middleware(
@@ -60,16 +77,33 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Accept", "Authorization", "Content-Type", "X-Organization-ID"],
+    expose_headers=["X-Request-ID"],
 )
 
 
 @app.middleware("http")
 async def security_headers(request, call_next):
+    started_at = perf_counter()
+    request_id = request.headers.get("X-Request-ID", "").strip()
+    if not request_id or len(request_id) > 128:
+        request_id = str(uuid4())
+    request.state.request_id = request_id
     response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    logger.info(
+        "http_request",
+        extra={
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_ms": round((perf_counter() - started_at) * 1000, 2),
+        },
+    )
     return response
 
 app.include_router(properties.router)
@@ -104,3 +138,16 @@ app.include_router(portals.router)
 @app.get("/health", tags=["system"])
 def health():
     return {"status": "ok", "service": "immopilot-api", "version": "0.1.0"}
+
+
+@app.get("/ready", tags=["system"])
+def readiness(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as error:
+        logger.warning("Readiness database check failed: %s", type(error).__name__)
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "service": "immopilot-api"},
+        )
+    return {"status": "ready", "service": "immopilot-api", "version": "0.1.0"}

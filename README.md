@@ -217,18 +217,24 @@ IMMO-PILOT/
 └── infra/
 ```
 
-## Prochaines étapes obligatoires avant production
-1. Authentification OIDC/OAuth2, MFA et récupération de compte.
-2. Cloisonnement multi-tenant vérifié côté serveur et tests d'isolation.
-3. RBAC granulaire et journal d'audit.
-4. Migration Alembic et stratégie de sauvegarde/restauration.
-5. Validation des calculs avec un jeu de données métier de référence.
-6. Stockage sécurisé des documents et antivirus.
-7. Tests automatisés, tests de charge et audit de sécurité.
-8. Analyse RGPD et exigences locales pour chaque marché.
+## Contrôles et étapes restantes avant production
 
-Les documents sont actuellement stockés dans `DOCUMENT_STORAGE_PATH` côté API.
-Avant production, remplacer ce stockage local par un bucket Supabase Storage privé
-avec politiques d'accès par organisation. Les abonnements exposés par l'API sont
-un état métier local ; aucun paiement réel n'est déclenché sans intégration d'un
-prestataire de facturation.
+Déjà en place dans le socle actuel :
+- sessions API expirables et révocables, MFA et validation des comptes externes ;
+- isolation organisation/site côté API et contraintes composites en base ;
+- rate limiting partagé, purge des buckets et réponses `Retry-After` ;
+- suppression logique des documents avec file de nettoyage Storage relançable ;
+- endpoints `/health` et `/ready`, identifiants `X-Request-ID` et logs HTTP ;
+- tests API, migration SQLite/PostgreSQL, build frontend et smoke test Playwright CI.
+
+Avant l'ouverture à des données réelles :
+1. Tester les sauvegardes et restaurations Supabase sur un environnement séparé.
+2. Exécuter un test de charge sur les dashboards, exports et imports volumineux.
+3. Ajouter les tests d'isolation par rôle/site sur chaque nouveau module.
+4. Configurer une métrique et une alerte sur `/ready`, les 401/429/503 et le nettoyage Storage.
+5. Finaliser l'analyse RGPD, l'accessibilité et les obligations propres à chaque marché.
+
+Les documents doivent utiliser un bucket Supabase Storage privé en production ;
+le stockage local reste réservé au développement. Les abonnements exposés par
+l'API restent un état métier local tant qu'aucun prestataire de paiement n'est
+intégré.

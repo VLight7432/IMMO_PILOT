@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..config import settings
+from ..time_utils import utcnow
 from ..database import get_db
 from ..models import AuditLog, Document, Property, RentCharge
 from ..tenancy import TenantContext, get_tenant_context
@@ -37,7 +38,7 @@ def observability(
         RentCharge.status == "overdue",
     ).scalar() or 0
     return {
-        "generated_at": datetime.utcnow(),
+        "generated_at": utcnow(),
         "organization_id": organization_id,
         "data": {
             "active_properties": property_count,

@@ -17,6 +17,8 @@ def list_expenses(
     category: str | None = None,
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -33,7 +35,7 @@ def list_expenses(
         query = query.filter(Expense.expense_date >= start_date)
     if end_date:
         query = query.filter(Expense.expense_date <= end_date)
-    return query.order_by(Expense.expense_date.desc()).all()
+    return query.order_by(Expense.expense_date.desc()).offset(offset).limit(limit).all()
 
 @router.post("", response_model=ExpenseRead, status_code=201)
 def create_expense(

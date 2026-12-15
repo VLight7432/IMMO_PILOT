@@ -8,14 +8,18 @@ import struct
 import time
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
+from starlette.requests import Request
 
 from app.database import Base, get_db
 from app.main import app
 from app.auth import hash_password, verify_password
+from app.config import settings
+from app import rate_limit
 
 
 @pytest.fixture()
@@ -41,11 +45,109 @@ def client() -> Generator[TestClient, None, None]:
     app.dependency_overrides.clear()
 
 
+def test_health_exposes_request_id(client: TestClient):
+    provided = "trace-request-123"
+    response = client.get("/health", headers={"X-Request-ID": provided})
+
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == provided
+
+    generated = client.get("/health").headers["X-Request-ID"]
+    assert generated
+    assert len(generated) == 36
+
+
+def test_readiness_checks_database(client: TestClient):
+    response = client.get("/ready")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
+
+
 def test_password_hash_is_not_reversible():
     encoded = hash_password("correct horse battery staple")
     assert encoded != "correct horse battery staple"
     assert verify_password("correct horse battery staple", encoded)
     assert not verify_password("wrong password", encoded)
+
+
+def test_local_api_sessions_expire(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(settings, "api_session_ttl_seconds", -1)
+    registration = client.post("/api/v1/auth/register", json={
+        "email": "expired-session@example.invalid",
+        "password": "StrongPassword123!",
+        "name": "Expired Session",
+        "brand": "BUSINESS",
+    })
+    assert registration.status_code == 201
+    token = registration.json()["access_token"]
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_database_rate_limit_is_shared_and_enforced(monkeypatch: pytest.MonkeyPatch):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    request = Request({"type": "http", "client": ("127.0.0.1", 1234)})
+    monkeypatch.setattr(rate_limit, "SessionLocal", session_factory)
+    monkeypatch.setattr(settings, "app_env", "production")
+
+    rate_limit.enforce_rate_limit(request, "test-bucket", 2)
+    rate_limit.enforce_rate_limit(request, "test-bucket", 2)
+    with pytest.raises(HTTPException) as error:
+        rate_limit.enforce_rate_limit(request, "test-bucket", 2)
+    assert error.value.status_code == 429
+    assert error.value.headers["Retry-After"] == "60"
+
+
+def test_supabase_email_confirmation_is_required(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    class RemoteResponse:
+        def __init__(self, payload: dict):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    remote = {
+        "id": "supabase-unconfirmed",
+        "email": "unconfirmed@example.invalid",
+        "email_confirmed_at": None,
+        "confirmed_at": None,
+    }
+    monkeypatch.setattr(settings, "supabase_url", "https://supabase.example.invalid")
+    monkeypatch.setattr(settings, "supabase_publishable_key", "test-key")
+    monkeypatch.setattr(settings, "auth0_domain", "")
+    monkeypatch.setattr(
+        "app.auth.httpx.get",
+        lambda *args, **kwargs: RemoteResponse(remote),
+    )
+    response = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": "Bearer unconfirmed-token"},
+    )
+    assert response.status_code == 401
+
+    remote.update({
+        "id": "supabase-confirmed",
+        "email": "confirmed@example.invalid",
+        "email_confirmed_at": "2026-12-15T14:00:00Z",
+        "confirmed_at": "2026-12-15T14:00:00Z",
+    })
+    response = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": "Bearer confirmed-token"},
+    )
+    assert response.status_code == 200
 
 
 def test_domain_events_are_recorded_and_tenant_scoped(client: TestClient):
@@ -419,8 +521,17 @@ def test_home_and_business_modules_and_organization_deletion(client: TestClient)
     assert client.patch(f"/api/v1/business/costs/{business_cost_id}", headers=headers, json={
         "amount": 1300,
     }).status_code == 200
+    second_cost = client.post("/api/v1/business/costs", headers=headers, json={
+        "activity": "Operations", "employee_count": 4, "amount": 800,
+        "currency": "EUR", "period_start": "2026-02-01", "period_end": "2026-02-28",
+    })
+    assert second_cost.status_code == 201
+    paged_costs = client.get("/api/v1/business/costs?limit=1&offset=0", headers=headers)
+    assert [item["id"] for item in paged_costs.json()] == [second_cost.json()["id"]]
+    next_cost_page = client.get("/api/v1/business/costs?limit=1&offset=1", headers=headers)
+    assert [item["id"] for item in next_cost_page.json()] == [business_cost_id]
     business_summary = client.get("/api/v1/business/costs/summary", headers=headers)
-    assert business_summary.json()["cost_per_employee"] == 0
+    assert business_summary.json()["cost_per_employee"] == 200
     filtered_business_summary = client.get(
         "/api/v1/business/costs/summary?activity=Operations&start_date=2026-01-01&end_date=2026-01-31",
         headers=headers,
@@ -1228,6 +1339,7 @@ def test_documents_imports_recommendations_and_property_lifecycle(client: TestCl
     assert client.get(f"/api/v1/documents?property_id={property_id}&content_type=text/plain&include_expired=true", headers=headers).json()[0]["id"] == document_id
     assert client.get(f"/api/v1/documents/{document_id}/download", headers=headers).status_code == 200
     assert client.delete(f"/api/v1/documents/{document_id}", headers=headers).status_code == 204
+    assert client.get(f"/api/v1/documents/{document_id}/download", headers=headers).status_code == 404
     assert client.get(f"/api/v1/organizations/{organization_id}/members", headers=headers).status_code == 200
 
     recommendations = client.get("/api/v1/recommendations?brand=BUSINESS", headers=headers)
@@ -1466,6 +1578,45 @@ def test_site_scoped_membership_cannot_cross_site_data(client: TestClient):
     assert client.post("/api/v1/expenses", headers=scoped_headers, json={
         "property_id": property_b, "category": "Blocked", "amount": 10, "currency": "EUR",
     }).status_code == 403
+
+
+def test_site_scoped_agency_analytics_excludes_other_sites(client: TestClient):
+    _, organization, admin_headers = _account(
+        client, "analytics-site-admin@example.invalid", brand="AGENCY",
+    )
+    _, _, member_headers = _account(
+        client, "analytics-site-member@example.invalid", brand="AGENCY",
+    )
+    organization_id = organization["id"]
+    site_a = client.post(f"/api/v1/organizations/{organization_id}/sites", headers=admin_headers, json={
+        "name": "Analytics Site A", "code": "AN-A",
+    }).json()["id"]
+    site_b = client.post(f"/api/v1/organizations/{organization_id}/sites", headers=admin_headers, json={
+        "name": "Analytics Site B", "code": "AN-B",
+    }).json()["id"]
+    property_a = client.post("/api/v1/properties", headers=admin_headers, json={
+        "name": "Analytics A", "brand": "AGENCY", "site_id": site_a,
+    }).json()["id"]
+    property_b = client.post("/api/v1/properties", headers=admin_headers, json={
+        "name": "Analytics B", "brand": "AGENCY", "site_id": site_b,
+    }).json()["id"]
+    for property_id in (property_a, property_b):
+        response = client.post("/api/v1/agency/opportunities", headers=admin_headers, json={
+            "title": f"Opportunity {property_id}", "property_id": property_id,
+            "stage": "lead", "amount": 1000,
+        })
+        assert response.status_code == 201
+    member = client.post(f"/api/v1/organizations/{organization_id}/members", headers=admin_headers, json={
+        "email": "analytics-site-member@example.invalid", "role": "lecteur", "site_id": site_a,
+    })
+    assert member.status_code == 201
+    scoped_headers = {
+        **member_headers,
+        "X-Organization-ID": str(organization_id),
+    }
+    analytics = client.get("/api/v1/analytics/agency", headers=scoped_headers)
+    assert analytics.status_code == 200
+    assert analytics.json()["sales"]["opportunities"] == 1
 
 
 def test_document_antivirus_is_required_in_production(client: TestClient, monkeypatch):

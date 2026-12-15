@@ -17,6 +17,8 @@ def list_contracts(
     property_id: int | None = Query(default=None),
     status: str | None = Query(default=None),
     expiring_within_days: int | None = Query(default=None, ge=1, le=730),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -35,7 +37,7 @@ def list_contracts(
             Contract.end_date >= date.today(),
             Contract.end_date <= date.today() + timedelta(days=expiring_within_days),
         )
-    return query.order_by(Contract.end_date.asc()).all()
+    return query.order_by(Contract.end_date.asc()).offset(offset).limit(limit).all()
 
 
 @router.post("", response_model=ContractRead, status_code=201)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -28,6 +28,8 @@ def get_site(
 @router.get("/{site_id}/properties", response_model=list[PropertyRead])
 def site_properties(
     site_id: int,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -37,4 +39,4 @@ def site_properties(
         Property.site_id == site_id,
         Property.organization_id == context.organization_id,
         Property.archived.is_(False),
-    ).all()
+    ).offset(offset).limit(limit).all()

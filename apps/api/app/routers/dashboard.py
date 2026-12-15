@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, Query
 from datetime import date, timedelta
-from sqlalchemy import func
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import Contract, EnergyReading, ExchangeRate, Expense, MaintenanceWorkOrder, Property, Recommendation
+from ..models import Contract, EnergyReading, ExchangeRate, Expense, MaintenanceWorkOrder, Property, Recommendation, Site
 from ..schemas import DashboardSummary, EnergySummary, ExecutiveReport, ExpenseForecast, ForecastPoint, SiteDashboardRow, BRANDS
 from ..tenancy import TenantContext, get_tenant_context, site_scope
 
@@ -63,22 +63,27 @@ def executive_report(
     if brand not in BRANDS:
         from fastapi import HTTPException
         raise HTTPException(400, "Marque inconnue.")
-    properties = db.query(Property).filter(
+    property_filter = (
         Property.organization_id == context.organization_id,
         Property.brand == brand,
         Property.archived.is_(False),
         site_scope(context, Property.site_id),
-    ).all()
-    property_ids = [item.id for item in properties]
-    expense_rows = db.query(Expense).join(Property).filter(
+    )
+    property_metrics = db.query(
+        func.count(Property.id),
+        func.coalesce(func.sum(Property.surface_m2), 0),
+        func.coalesce(func.sum(case((Property.status == "occupied", 1), else_=0)), 0),
+    ).filter(*property_filter).one()
+    property_count, total_surface, occupied = property_metrics
+    property_ids = select(Property.id).where(*property_filter)
+    expense_rows = db.query(Expense).filter(
         Expense.organization_id == context.organization_id,
-        site_scope(context, Property.site_id),
-        Expense.property_id.in_(property_ids) if property_ids else False,
+        Expense.property_id.in_(property_ids),
     ).all()
     total_expenses, _ = _converted_expenses(expense_rows, currency, db)
-    energy_rows = db.query(EnergyReading).filter(
+    energy_rows = db.query(EnergyReading).join(Property).filter(
         EnergyReading.organization_id == context.organization_id,
-        EnergyReading.property_id.in_(property_ids) if property_ids else False,
+        EnergyReading.property_id.in_(property_ids),
         site_scope(context, Property.site_id),
     ).all()
     energy_cost = sum(
@@ -91,26 +96,29 @@ def executive_report(
     open_maintenance = db.query(MaintenanceWorkOrder).join(Property).filter(
         MaintenanceWorkOrder.organization_id == context.organization_id,
         MaintenanceWorkOrder.status != "completed",
-        MaintenanceWorkOrder.property_id.in_(property_ids) if property_ids else False,
+        MaintenanceWorkOrder.property_id.in_(property_ids),
         site_scope(context, Property.site_id),
     ).count()
-    recommendations = db.query(Recommendation).filter(
+    recommendation_metrics = db.query(
+        func.count(Recommendation.id),
+        func.coalesce(func.sum(Recommendation.potential_saving), 0),
+    ).filter(
         Recommendation.organization_id == context.organization_id,
         Recommendation.brand == brand,
         Recommendation.status.in_(("new", "under_review", "approved")),
-    ).all()
-    occupied = sum(1 for item in properties if item.status == "occupied")
+    ).one()
+    recommendation_count, potential_savings = recommendation_metrics
     return ExecutiveReport(
         brand=brand,
         currency=currency,
-        property_count=len(properties),
-        total_surface_m2=sum(item.surface_m2 or 0 for item in properties),
+        property_count=property_count,
+        total_surface_m2=float(total_surface or 0),
         total_expenses=round(total_expenses, 2),
-        occupancy_rate=round(occupied / len(properties) * 100, 2) if properties else 0,
+        occupancy_rate=round(occupied / property_count * 100, 2) if property_count else 0,
         energy_cost=float(energy_cost),
         open_maintenance_count=open_maintenance,
-        pending_recommendation_count=len(recommendations),
-        potential_savings=round(sum(item.potential_saving or 0 for item in recommendations), 2),
+        pending_recommendation_count=recommendation_count,
+        potential_savings=round(float(potential_savings or 0), 2),
     )
 
 
@@ -162,16 +170,16 @@ def expense_forecast(
     if brand not in BRANDS:
         from fastapi import HTTPException
         raise HTTPException(400, "Marque inconnue.")
-    properties = db.query(Property).filter(
+    property_filter = (
         Property.organization_id == context.organization_id,
         Property.brand == brand,
         Property.archived.is_(False),
         site_scope(context, Property.site_id),
-    ).all()
-    property_ids = [item.id for item in properties]
+    )
+    property_ids = select(Property.id).where(*property_filter)
     rows = db.query(Expense).filter(
         Expense.organization_id == context.organization_id,
-        Expense.property_id.in_(property_ids) if property_ids else False,
+        Expense.property_id.in_(property_ids),
     ).all()
     current_month = date.today().replace(day=1)
     monthly: dict[str, float] = {}
@@ -215,13 +223,27 @@ def sites_comparison(
     if brand not in BRANDS:
         from fastapi import HTTPException
         raise HTTPException(400, "Marque inconnue.")
-    properties = db.query(Property).filter(
+    property_filter = (
         Property.brand == brand,
         Property.organization_id == context.organization_id,
         Property.archived.is_(False),
         site_scope(context, Property.site_id),
-    ).all()
-    expense_query = db.query(Expense).join(Property).filter(
+    )
+    property_rows = db.query(
+        Property.site_id,
+        func.count(Property.id),
+        func.coalesce(func.sum(Property.surface_m2), 0),
+        func.coalesce(func.sum(Property.occupant_count), 0),
+    ).filter(*property_filter).group_by(Property.site_id).all()
+    site_ids = [site_id for site_id, *_ in property_rows if site_id is not None]
+    site_names = {
+        site_id: name
+        for site_id, name in db.query(Site.id, Site.name).filter(
+            Site.organization_id == context.organization_id,
+            Site.id.in_(site_ids) if site_ids else False,
+        ).all()
+    }
+    expense_query = db.query(Expense, Property.site_id).join(Property).filter(
         Property.brand == brand,
         Property.organization_id == context.organization_id,
         Property.archived.is_(False),
@@ -231,24 +253,25 @@ def sites_comparison(
         expense_query = expense_query.filter(Expense.expense_date >= start_date)
     if end_date:
         expense_query = expense_query.filter(Expense.expense_date <= end_date)
-    expense_by_property: dict[int, float] = {}
-    for item in expense_query.all():
+    expense_by_site: dict[int | None, float] = {}
+    for item, site_id in expense_query.all():
         converted, _ = _converted_amount(
             item.amount, item.currency, currency.upper(), context.organization_id,
             item.expense_date, db,
         )
-        expense_by_property[item.property_id] = expense_by_property.get(item.property_id, 0) + converted
+        expense_by_site[site_id] = expense_by_site.get(site_id, 0) + converted
     grouped: dict[int | None, dict] = {}
-    for item in properties:
-        row = grouped.setdefault(item.site_id, {
-            "site_name": f"Site {item.site_id}" if item.site_id else "Sans site",
-            "property_count": 0, "total_surface_m2": 0.0, "total_expenses": 0.0,
-            "total_occupants": 0,
-        })
-        row["property_count"] += 1
-        row["total_surface_m2"] += item.surface_m2 or 0
-        row["total_occupants"] += item.occupant_count or 0
-        row["total_expenses"] += expense_by_property.get(item.id, 0)
+    for site_id, property_count, surface, occupants in property_rows:
+        grouped[site_id] = {
+            "site_name": site_names.get(site_id, f"Site {site_id}") if site_id else "Sans site",
+            "property_count": property_count,
+            "total_surface_m2": float(surface or 0),
+            "total_expenses": 0.0,
+            "total_occupants": occupants,
+        }
+    for site_id, amount in expense_by_site.items():
+        if site_id in grouped:
+            grouped[site_id]["total_expenses"] += amount
     return [
         SiteDashboardRow(
             site_id=site_id,

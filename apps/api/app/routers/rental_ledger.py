@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import record_audit
 from ..database import get_db
+from ..time_utils import utcnow
 from ..domain_events import record_domain_event
 from ..models import Expense, Lease, LeaseRentRevision, Property, RentCharge, RentPayment
 from ..schemas import RentChargeCreate, RentChargeRead, RentPaymentCreate, RentPaymentRead
@@ -42,6 +43,8 @@ def _paid_amount(db: Session, charge_id: int) -> Decimal:
 def list_charges(
     lease_id: int | None = Query(default=None, ge=1),
     status: str | None = Query(default=None, pattern=r"^(issued|due|partial|paid|overdue|void)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -55,7 +58,7 @@ def list_charges(
         query = query.filter(RentCharge.lease_id == lease_id)
     if status:
         query = query.filter(RentCharge.status == status)
-    return query.order_by(RentCharge.due_date.desc(), RentCharge.id.desc()).all()
+    return query.order_by(RentCharge.due_date.desc(), RentCharge.id.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/charges", response_model=RentChargeRead, status_code=201)
@@ -79,7 +82,7 @@ def create_charge(
     item = RentCharge(
         organization_id=context.organization_id,
         total_amount=payload.rent_amount + payload.charges_amount,
-        receipt_number=f"QUITT-{context.organization_id}-{datetime.utcnow():%Y%m%d%H%M%S}",
+        receipt_number=f"QUITT-{context.organization_id}-{utcnow():%Y%m%d%H%M%S}",
         **payload.model_dump(),
     )
     db.add(item)
@@ -263,6 +266,8 @@ def payment_receipt(
 @router.get("/payments", response_model=list[RentPaymentRead])
 def list_payments(
     charge_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -276,7 +281,7 @@ def list_payments(
     )
     if charge_id:
         query = query.filter(RentPayment.charge_id == charge_id)
-    return query.order_by(RentPayment.paid_at.desc(), RentPayment.id.desc()).all()
+    return query.order_by(RentPayment.paid_at.desc(), RentPayment.id.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/payments", response_model=RentPaymentRead, status_code=201)
@@ -304,7 +309,7 @@ def record_payment(
     db.flush()
     paid = current_paid + payload.amount
     charge.status = "paid" if paid >= charge.total_amount else "partial"
-    charge.paid_at = datetime.utcnow() if charge.status == "paid" else None
+    charge.paid_at = utcnow() if charge.status == "paid" else None
     record_audit(db, context, "create", "rent_payment", item.id, details={"charge_id": charge.id})
     record_domain_event(
         db, context, "rent_payment.recorded", "rent_charge", charge.id,
@@ -352,7 +357,7 @@ def reconcile_charge_statuses(
         paid = _paid_amount(db, charge.id)
         if paid >= charge.total_amount:
             next_status = "paid"
-            charge.paid_at = charge.paid_at or datetime.utcnow()
+            charge.paid_at = charge.paid_at or utcnow()
         elif paid > 0:
             next_status = "overdue" if charge.due_date < as_of else "partial"
             charge.paid_at = None

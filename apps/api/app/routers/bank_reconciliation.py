@@ -10,6 +10,7 @@ from ..domain_events import record_domain_event
 from ..models import BankTransaction, RentCharge, RentPayment
 from ..schemas import BankTransactionCreate, BankTransactionRead
 from ..tenancy import TenantContext, get_tenant_context, require_roles
+from ..time_utils import utcnow
 
 router = APIRouter(prefix="/api/v1/bank-reconciliation", tags=["bank-reconciliation"])
 
@@ -17,13 +18,15 @@ router = APIRouter(prefix="/api/v1/bank-reconciliation", tags=["bank-reconciliat
 @router.get("/transactions", response_model=list[BankTransactionRead])
 def list_transactions(
     status: str | None = Query(default=None, pattern=r"^(unmatched|matched|ignored)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
     query = db.query(BankTransaction).filter(BankTransaction.organization_id == context.organization_id)
     if status:
         query = query.filter(BankTransaction.status == status)
-    return query.order_by(BankTransaction.booking_date.desc(), BankTransaction.id.desc()).all()
+    return query.order_by(BankTransaction.booking_date.desc(), BankTransaction.id.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/transactions", response_model=BankTransactionRead, status_code=201)
@@ -84,9 +87,9 @@ def match_transaction(
     ))
     transaction.status = "matched"
     transaction.matched_charge_id = charge.id
-    transaction.matched_at = datetime.utcnow()
+    transaction.matched_at = utcnow()
     charge.status = "paid" if transaction.amount == remaining else "partial"
-    charge.paid_at = datetime.utcnow() if charge.status == "paid" else None
+    charge.paid_at = utcnow() if charge.status == "paid" else None
     record_audit(db, context, "match", "bank_transaction", transaction.id, details={"charge_id": charge.id})
     record_domain_event(
         db, context, "bank_transaction.matched", "bank_transaction", transaction.id,

@@ -1,14 +1,21 @@
 from datetime import date, datetime
 from decimal import Decimal
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
 class Property(Base):
     __tablename__ = "properties"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["site_id", "organization_id"],
+            ["sites.id", "sites.organization_id"],
+            name="fk_properties_site_organization",
+        ),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), nullable=True, index=True)
-    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), nullable=True, index=True)
+    site_id: Mapped[int] = mapped_column(Integer, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     brand: Mapped[str] = mapped_column(String(20), default="BUSINESS", index=True)
     property_type: Mapped[str] = mapped_column(String(60), default="Bureau")
@@ -548,10 +555,17 @@ class AgencyTask(Base):
 
 class Membership(Base):
     __tablename__ = "memberships"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["site_id", "organization_id"],
+            ["sites.id", "sites.organization_id"],
+            name="fk_memberships_site_organization",
+        ),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), nullable=False)
-    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), nullable=True, index=True)
+    site_id: Mapped[int] = mapped_column(Integer, nullable=True, index=True)
     role: Mapped[str] = mapped_column(String(40), default="collaborator")
     permissions: Mapped[str] = mapped_column(Text, default="[]")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -561,6 +575,9 @@ class Membership(Base):
 
 class Site(Base):
     __tablename__ = "sites"
+    __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="sites_id_organization_unique"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), nullable=False, index=True)
     parent_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), nullable=True, index=True)
@@ -570,7 +587,7 @@ class Site(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     organization: Mapped[Organization] = relationship(back_populates="sites")
     parent: Mapped["Site"] = relationship(remote_side=[id])
-    properties: Mapped[list[Property]] = relationship()
+    properties: Mapped[list[Property]] = relationship(overlaps="properties")
 
 
 class AccessToken(Base):
@@ -578,8 +595,16 @@ class AccessToken(Base):
     token: Mapped[str] = mapped_column(String(128), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     revoked_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     user: Mapped[User] = relationship(back_populates="tokens")
+
+
+class AuthRateLimitBucket(Base):
+    __tablename__ = "auth_rate_limit_buckets"
+    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    window_started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class AuditLog(Base):
@@ -629,6 +654,10 @@ class Document(Base):
     uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     retention_until: Mapped[date] = mapped_column(Date, nullable=True)
     deleted_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+    storage_delete_status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", index=True)
+    storage_delete_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    storage_delete_error: Mapped[str] = mapped_column(Text, nullable=True)
+    storage_deleted_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
 
 

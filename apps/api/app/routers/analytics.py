@@ -1,15 +1,20 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import aliased
 
 from ..database import get_db
 from ..models import (
     AgencyAppointment,
     AgencyListing,
     AgencyListingPublication,
+    AgencyMandate,
     AgencyOpportunity,
     AgencyTask,
+    Lease,
+    Property,
     RentCharge,
     RentPayment,
 )
@@ -27,21 +32,51 @@ def agency_analytics(
     db: Session = Depends(get_db),
 ):
     _agency_context(context, db)
-    opportunities = db.query(AgencyOpportunity).filter(
+    opportunity_query = db.query(AgencyOpportunity).filter(
         AgencyOpportunity.organization_id == context.organization_id,
-    ).all()
-    appointments = db.query(AgencyAppointment).filter(
+    )
+    appointment_query = db.query(AgencyAppointment).filter(
         AgencyAppointment.organization_id == context.organization_id,
-    ).all()
-    listings = db.query(AgencyListing).filter(
+    )
+    listing_query = db.query(AgencyListing).filter(
         AgencyListing.organization_id == context.organization_id,
-    ).all()
-    publications = db.query(AgencyListingPublication).join(AgencyListing).filter(
+    )
+    if context.site_id is not None:
+        opportunity_query = opportunity_query.join(Property, AgencyOpportunity.property_id == Property.id).filter(Property.site_id == context.site_id)
+        appointment_query = appointment_query.join(Property, AgencyAppointment.property_id == Property.id).filter(Property.site_id == context.site_id)
+        listing_query = listing_query.join(Property, AgencyListing.property_id == Property.id).filter(Property.site_id == context.site_id)
+    opportunities = opportunity_query.all()
+    appointments = appointment_query.all()
+    listings = listing_query.all()
+    publications_query = db.query(AgencyListingPublication).join(AgencyListing).filter(
         AgencyListing.organization_id == context.organization_id,
-    ).all()
-    tasks = db.query(AgencyTask).filter(
+    )
+    if context.site_id is not None:
+        publications_query = publications_query.join(
+            Property, AgencyListing.property_id == Property.id,
+        ).filter(Property.site_id == context.site_id)
+    publications = publications_query.all()
+    task_query = db.query(AgencyTask).filter(
         AgencyTask.organization_id == context.organization_id,
-    ).all()
+    )
+    if context.site_id is not None:
+        opportunity = aliased(AgencyOpportunity)
+        mandate = aliased(AgencyMandate)
+        opportunity_property = aliased(Property)
+        mandate_property = aliased(Property)
+        task_query = task_query.join(
+            opportunity, AgencyTask.opportunity_id == opportunity.id, isouter=True,
+        ).join(
+            mandate, AgencyTask.mandate_id == mandate.id, isouter=True,
+        ).join(
+            opportunity_property, opportunity.property_id == opportunity_property.id, isouter=True,
+        ).join(
+            mandate_property, mandate.property_id == mandate_property.id, isouter=True,
+        ).filter(or_(
+            opportunity_property.site_id == context.site_id,
+            mandate_property.site_id == context.site_id,
+        ))
+    tasks = task_query.all()
 
     if start_date:
         opportunities = [item for item in opportunities if item.created_at.date() >= start_date]
@@ -63,10 +98,15 @@ def agency_analytics(
     pipeline = sum(float(item.amount or 0) for item in opportunities)
     weighted_pipeline = sum(float(item.amount or 0) * (item.probability or 0) / 100 for item in opportunities)
 
-    charges = db.query(RentCharge).filter(
+    charges_query = db.query(RentCharge).filter(
         RentCharge.organization_id == context.organization_id,
         RentCharge.status != "void",
-    ).all()
+    )
+    if context.site_id is not None:
+        charges_query = charges_query.join(Lease, RentCharge.lease_id == Lease.id).join(
+            Property, Lease.property_id == Property.id,
+        ).filter(Property.site_id == context.site_id)
+    charges = charges_query.all()
     payments = db.query(RentPayment).filter(
         RentPayment.organization_id == context.organization_id,
         RentPayment.status == "confirmed",

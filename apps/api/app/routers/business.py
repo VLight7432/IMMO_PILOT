@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,8 @@ def list_costs(
     activity: str | None = Query(default=None),
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -28,7 +31,7 @@ def list_costs(
         query = query.filter(BusinessCost.period_end >= start_date)
     if end_date:
         query = query.filter(BusinessCost.period_start <= end_date)
-    return query.order_by(BusinessCost.period_start.desc()).all()
+    return query.order_by(BusinessCost.period_start.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/costs", response_model=BusinessCostRead, status_code=201)
@@ -100,7 +103,7 @@ def costs_summary(
     db: Session = Depends(get_db),
 ):
     target = currency.upper()
-    total = 0.0
+    total = Decimal("0")
     employees = 0
     query = db.query(BusinessCost).filter(BusinessCost.organization_id == context.organization_id)
     if activity:

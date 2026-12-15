@@ -144,7 +144,11 @@ def seed(
             user_id=user.id, organization_id=organization.id, role="administrateur",
             permissions=json.dumps(["*"]),
         ))
-        db.add(AccessToken(token=token, user_id=user.id))
+        db.add(AccessToken(
+            token=token,
+            user_id=user.id,
+            expires_at=datetime.utcnow() + timedelta(hours=1),
+        ))
 
         sites = []
         cities = [("Lyon", "69002", "12 rue des Tilleuls"), ("Nantes", "44000", "8 avenue du Parc"),

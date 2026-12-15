@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
@@ -118,6 +118,8 @@ def delete_organization(
 @router.get("/{organization_id}/members", response_model=list[MembershipRead])
 def list_members(
     organization_id: int,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -128,18 +130,20 @@ def list_members(
     ).first()
     if not membership:
         raise HTTPException(403, "Accès refusé à cette organisation.")
-    return db.query(Membership).filter(Membership.organization_id == organization_id).all()
+    return db.query(Membership).filter(Membership.organization_id == organization_id).offset(offset).limit(limit).all()
 
 
 @router.get("/{organization_id}/sites", response_model=list[SiteRead])
 def list_sites(
     organization_id: int,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
     if context.organization_id != organization_id:
         raise HTTPException(403, "Accès refusé à cette organisation.")
-    return db.query(Site).filter(Site.organization_id == organization_id, Site.is_active.is_(True)).order_by(Site.name.asc()).all()
+    return db.query(Site).filter(Site.organization_id == organization_id, Site.is_active.is_(True)).order_by(Site.name.asc()).offset(offset).limit(limit).all()
 
 
 @router.post("/{organization_id}/sites", response_model=SiteRead, status_code=201)

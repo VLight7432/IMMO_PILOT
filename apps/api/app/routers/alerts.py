@@ -14,18 +14,20 @@ router = APIRouter(prefix="/api/v1/alerts", tags=["alerts"])
 @router.get("", response_model=list[AlertRead])
 def list_alerts(
     days: int = Query(default=90, ge=1, le=730),
+    page_limit: int = Query(default=100, ge=1, le=500, alias="limit"),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
-    limit = date.today() + timedelta(days=days)
+    expiry_date = date.today() + timedelta(days=days)
     contracts = db.query(Contract).join(Property).filter(
         Contract.organization_id == context.organization_id,
         Property.organization_id == context.organization_id,
         Property.archived.is_(False),
         Contract.status == "active",
         Contract.end_date.is_not(None),
-        Contract.end_date <= limit,
-    ).order_by(Contract.end_date.asc()).all()
+        Contract.end_date <= expiry_date,
+    ).order_by(Contract.end_date.asc()).offset(offset).limit(page_limit).all()
     return [
         AlertRead(
             kind="contract_expiry",

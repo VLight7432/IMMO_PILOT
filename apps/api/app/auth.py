@@ -5,7 +5,7 @@ import base64
 import struct
 import time
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 import httpx
 from threading import Lock
 
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .models import AccessToken, Membership, Organization, User, MfaFactor
 from .config import settings
+from .time_utils import utcnow
 
 logger = logging.getLogger(__name__)
 security = HTTPBearer(auto_error=False)
@@ -23,6 +24,10 @@ _REMOTE_USER_CACHE: dict[str, tuple[float, int]] = {}
 _REMOTE_USER_CACHE_LOCK = Lock()
 _REMOTE_USER_LOOKUP_LOCK = Lock()
 _REMOTE_USER_CACHE_TTL_SECONDS = 30
+
+
+def _remote_user_cache_key(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def hash_password(password: str) -> str:
@@ -53,27 +58,35 @@ def verify_totp(secret: str, code: str, at_time: int | None = None) -> bool:
 
 def create_token(db: Session, user: User) -> str:
     token = secrets.token_urlsafe(48)
-    db.add(AccessToken(token=token, user_id=user.id))
+    db.add(AccessToken(
+        token=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        user_id=user.id,
+        expires_at=utcnow() + timedelta(seconds=settings.api_session_ttl_seconds),
+    ))
     db.commit()
     return token
 
 
 def _cached_remote_user(token: str, db: Session) -> User | None:
+    cache_key = _remote_user_cache_key(token)
     with _REMOTE_USER_CACHE_LOCK:
-        cached = _REMOTE_USER_CACHE.get(token)
+        cached = _REMOTE_USER_CACHE.get(cache_key)
         if not cached or cached[0] <= time.time():
-            _REMOTE_USER_CACHE.pop(token, None)
+            _REMOTE_USER_CACHE.pop(cache_key, None)
             return None
         user = db.get(User, cached[1])
         if not user or not user.is_active:
-            _REMOTE_USER_CACHE.pop(token, None)
+            _REMOTE_USER_CACHE.pop(cache_key, None)
             return None
         return user
 
 
 def _cache_remote_user(token: str, user: User) -> None:
     with _REMOTE_USER_CACHE_LOCK:
-        _REMOTE_USER_CACHE[token] = (time.time() + _REMOTE_USER_CACHE_TTL_SECONDS, user.id)
+        _REMOTE_USER_CACHE[_remote_user_cache_key(token)] = (
+            time.time() + _REMOTE_USER_CACHE_TTL_SECONDS,
+            user.id,
+        )
 
 
 def get_current_user(
@@ -82,8 +95,17 @@ def get_current_user(
 ) -> User:
     if not credentials:
         raise HTTPException(401, "Authentification requise.", headers={"WWW-Authenticate": "Bearer"})
-    session = db.get(AccessToken, credentials.credentials)
-    if session and not session.revoked_at and session.user.is_active:
+    token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
+    session = db.get(AccessToken, token_hash)
+    legacy_session = False
+    if session is None:
+        # Compatibility with sessions issued before token-at-rest hashing.
+        session = db.get(AccessToken, credentials.credentials)
+        legacy_session = session is not None
+    if session and not session.revoked_at and session.expires_at and session.expires_at > utcnow() and session.user.is_active:
+        if legacy_session:
+            session.token = token_hash
+            db.commit()
         return session.user
     cached_user = _cached_remote_user(credentials.credentials, db)
     if cached_user:
@@ -116,15 +138,14 @@ def get_current_user(
                         "supabase",
                         remote["id"],
                         verified=(
-                            remote.get("email_confirmed_at") is not False
-                            and remote.get("confirmed_at") is not False
+                            bool(remote.get("email_confirmed_at") or remote.get("confirmed_at"))
                         ),
                     )
                     if user:
                         _cache_remote_user(credentials.credentials, user)
                         return user
-            except (httpx.HTTPError, ValueError):
-                pass
+            except (httpx.HTTPError, ValueError) as error:
+                logger.warning("Supabase identity lookup failed: %s", type(error).__name__)
         if settings.auth0_domain:
             try:
                 response = httpx.get(
@@ -158,8 +179,8 @@ def get_current_user(
                             403,
                             "Adresse e-mail Auth0 non vérifiée. Vérifiez votre boîte e-mail puis reconnectez-vous.",
                         )
-            except (httpx.HTTPError, ValueError):
-                pass
+            except (httpx.HTTPError, ValueError) as error:
+                logger.warning("Auth0 identity lookup failed: %s", type(error).__name__)
     raise HTTPException(401, "Session invalide ou révoquée.", headers={"WWW-Authenticate": "Bearer"})
 
 
@@ -210,4 +231,4 @@ def _sync_external_user(
 def revoke_user_tokens(db: Session, user: User) -> None:
     for token in user.tokens:
         if not token.revoked_at:
-            token.revoked_at = datetime.utcnow()
+            token.revoked_at = utcnow()

@@ -89,6 +89,9 @@ def ensure_legacy_columns(target_engine=None) -> None:
             "site_id": "INTEGER",
             "permissions": "TEXT NOT NULL DEFAULT '[]'",
         },
+        "access_tokens": {
+            "expires_at": "DATETIME",
+        },
     }
     target_engine = target_engine or engine
     inspector = inspect(target_engine)

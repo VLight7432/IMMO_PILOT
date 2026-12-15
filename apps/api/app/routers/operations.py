@@ -1,13 +1,14 @@
 from datetime import datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import EnergyReading, Expense, Lease, Loan, MaintenanceWorkOrder, Property
 from ..schemas import EnergyReadingCreate, EnergyReadingRead, HomeBudgetSummary, LeaseCreate, LeaseRead, LeaseUpdate, LoanCreate, LoanRead, MaintenanceCreate, MaintenanceRead
 from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
+from ..time_utils import utcnow
 
 router = APIRouter(prefix="/api/v1", tags=["operations"])
 
@@ -24,12 +25,17 @@ def _property(db: Session, property_id: int, context: TenantContext) -> Property
 
 
 @router.get("/energy", response_model=list[EnergyReadingRead])
-def list_energy(context: TenantContext = Depends(get_tenant_context), db: Session = Depends(get_db)):
+def list_energy(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    context: TenantContext = Depends(get_tenant_context),
+    db: Session = Depends(get_db),
+):
     return db.query(EnergyReading).join(Property).filter(
         EnergyReading.organization_id == context.organization_id,
         Property.organization_id == context.organization_id,
         site_scope(context, Property.site_id),
-    ).order_by(EnergyReading.period_start.desc()).all()
+    ).order_by(EnergyReading.period_start.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/energy", response_model=EnergyReadingRead, status_code=201)
@@ -49,12 +55,17 @@ def create_energy(
 
 
 @router.get("/maintenance", response_model=list[MaintenanceRead])
-def list_maintenance(context: TenantContext = Depends(get_tenant_context), db: Session = Depends(get_db)):
+def list_maintenance(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    context: TenantContext = Depends(get_tenant_context),
+    db: Session = Depends(get_db),
+):
     return db.query(MaintenanceWorkOrder).join(Property).filter(
         MaintenanceWorkOrder.organization_id == context.organization_id,
         Property.organization_id == context.organization_id,
         site_scope(context, Property.site_id),
-    ).order_by(MaintenanceWorkOrder.due_date.asc()).all()
+    ).order_by(MaintenanceWorkOrder.due_date.asc()).offset(offset).limit(limit).all()
 
 
 @router.post("/maintenance", response_model=MaintenanceRead, status_code=201)
@@ -91,7 +102,7 @@ def update_maintenance(
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(item, key, value.upper() if key == "currency" else value)
     if item.status == "completed" and not item.completed_at:
-        item.completed_at = datetime.utcnow()
+        item.completed_at = utcnow()
     db.commit()
     db.refresh(item)
     return item

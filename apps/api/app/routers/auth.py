@@ -15,14 +15,15 @@ from ..schemas import (
 )
 from ..config import settings
 from ..rate_limit import enforce_rate_limit
+from ..time_utils import utcnow
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 
 
 @router.post("/register", response_model=TokenRead, status_code=201)
 def register(request: Request, payload: RegisterRequest, db: Session = Depends(get_db)):
-    enforce_rate_limit(request, "auth-register", 5)
     email = payload.email.strip().lower()
+    enforce_rate_limit(request, "auth-register", 5, subject=email)
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(409, "Cette adresse électronique est déjà utilisée.")
     brand = payload.brand.upper()
@@ -42,8 +43,9 @@ def register(request: Request, payload: RegisterRequest, db: Session = Depends(g
 
 @router.post("/login", response_model=TokenRead)
 def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)):
-    enforce_rate_limit(request, "auth-login", 10)
-    user = db.query(User).filter(User.email == payload.email.strip().lower()).first()
+    email = payload.email.strip().lower()
+    enforce_rate_limit(request, "auth-login", 10, subject=email)
+    user = db.query(User).filter(User.email == email).first()
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(401, "Identifiants invalides.")
     factor = db.query(MfaFactor).filter(MfaFactor.user_id == user.id, MfaFactor.enabled.is_(True)).first()
@@ -172,7 +174,7 @@ def mfa_disable(
 
 @router.post("/password-reset/request", response_model=PasswordResetResponse, status_code=202)
 def request_password_reset(request: Request, payload: PasswordResetRequest, db: Session = Depends(get_db)):
-    enforce_rate_limit(request, "auth-password-reset", 5)
+    enforce_rate_limit(request, "auth-password-reset", 5, subject=payload.email)
     if settings.app_env.lower() in {"production", "prod"} and (
         settings.messaging_provider.lower() == "none" or not settings.messaging_api_url
     ):
@@ -184,7 +186,7 @@ def request_password_reset(request: Request, payload: PasswordResetRequest, db: 
         db.add(PasswordResetToken(
             token=token,
             user_id=user.id,
-            expires_at=datetime.utcnow() + timedelta(hours=1),
+            expires_at=utcnow() + timedelta(hours=1),
         ))
         db.commit()
     response = PasswordResetResponse(message="Si le compte existe, un lien de récupération sera envoyé.")
@@ -196,10 +198,10 @@ def request_password_reset(request: Request, payload: PasswordResetRequest, db: 
 @router.post("/password-reset/confirm", response_model=TokenRead)
 def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(get_db)):
     reset = db.get(PasswordResetToken, payload.token)
-    if not reset or reset.used_at or reset.expires_at <= datetime.utcnow() or not reset.user.is_active:
+    if not reset or reset.used_at or reset.expires_at <= utcnow() or not reset.user.is_active:
         raise HTTPException(400, "Lien de récupération invalide ou expiré.")
     reset.user.password_hash = hash_password(payload.password)
-    reset.used_at = datetime.utcnow()
+    reset.used_at = utcnow()
     revoke_user_tokens(db, reset.user)
     token = create_token(db, reset.user)
     return TokenRead(access_token=token, user=reset.user)

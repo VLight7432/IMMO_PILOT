@@ -21,6 +21,8 @@ _last_geocoding_request = 0.0
 @router.get("", response_model=list[PropertyRead])
 def list_properties(
     brand: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -34,7 +36,7 @@ def list_properties(
         if normalized not in BRANDS:
             raise HTTPException(400, "Marque inconnue.")
         query = query.filter(Property.brand == normalized)
-    return query.order_by(Property.created_at.desc()).all()
+    return query.order_by(Property.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.get("/map")

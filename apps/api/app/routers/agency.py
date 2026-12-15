@@ -10,6 +10,7 @@ from ..entitlements import enforce_agency_task_limit
 from ..domain_events import record_domain_event
 from ..database import get_db
 from ..models import AgencyAppointment, AgencyComparable, AgencyComplianceCheck, AgencyContact, AgencyEstimate, AgencyLeadEnrollment, AgencyLeadSequence, AgencyListing, AgencyListingPublication, AgencyMandate, AgencyOpportunity, AgencySignatureEnvelope, AgencySignatureRecipient, AgencyTask, Document, Organization, Property
+from ..time_utils import utcnow
 from ..schemas import (
     AgencyContactCreate,
     AgencyContactRead,
@@ -74,6 +75,8 @@ def _property(db: Session, context: TenantContext, property_id: int) -> Property
 @router.get("/contacts", response_model=list[AgencyContactRead])
 def list_contacts(
     status: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -81,7 +84,7 @@ def list_contacts(
     query = db.query(AgencyContact).filter(AgencyContact.organization_id == context.organization_id)
     if status:
         query = query.filter(AgencyContact.status == status)
-    return query.order_by(AgencyContact.created_at.desc()).all()
+    return query.order_by(AgencyContact.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.get("/dashboard", response_model=dict[str, object])
@@ -229,6 +232,8 @@ def update_contact(
 @router.get("/opportunities", response_model=list[AgencyOpportunityRead])
 def list_opportunities(
     stage: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -236,7 +241,7 @@ def list_opportunities(
     query = db.query(AgencyOpportunity).filter(AgencyOpportunity.organization_id == context.organization_id)
     if stage:
         query = query.filter(AgencyOpportunity.stage == stage)
-    return query.order_by(AgencyOpportunity.updated_at.desc()).all()
+    return query.order_by(AgencyOpportunity.updated_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/opportunities", response_model=AgencyOpportunityRead, status_code=201)
@@ -283,6 +288,8 @@ def update_opportunity(
 @router.get("/mandates", response_model=list[AgencyMandateRead])
 def list_mandates(
     status: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -290,7 +297,7 @@ def list_mandates(
     query = db.query(AgencyMandate).filter(AgencyMandate.organization_id == context.organization_id)
     if status:
         query = query.filter(AgencyMandate.status == status)
-    return query.order_by(AgencyMandate.created_at.desc()).all()
+    return query.order_by(AgencyMandate.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/mandates", response_model=AgencyMandateRead, status_code=201)
@@ -365,7 +372,7 @@ def create_compliance_check(
     completed = payload.status in {"completed", "waived"}
     item = AgencyComplianceCheck(
         organization_id=context.organization_id,
-        completed_at=datetime.utcnow() if completed else None,
+        completed_at=utcnow() if completed else None,
         completed_by=context.user.id if completed else None,
         **payload.model_dump(),
     )
@@ -402,7 +409,7 @@ def update_compliance_check(
     for key, value in payload.model_dump().items():
         setattr(item, key, value)
     completed = item.status in {"completed", "waived"}
-    item.completed_at = datetime.utcnow() if completed else None
+    item.completed_at = utcnow() if completed else None
     item.completed_by = context.user.id if completed else None
     record_audit(db, context, "update", "agency_compliance_check", item.id)
     record_domain_event(
@@ -417,6 +424,8 @@ def update_compliance_check(
 @router.get("/comparables", response_model=list[AgencyComparableRead])
 def list_comparables(
     property_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -424,7 +433,7 @@ def list_comparables(
     query = db.query(AgencyComparable).filter(AgencyComparable.organization_id == context.organization_id)
     if property_id:
         query = query.filter(AgencyComparable.property_id == property_id)
-    return query.order_by(AgencyComparable.transaction_date.desc(), AgencyComparable.created_at.desc()).all()
+    return query.order_by(AgencyComparable.transaction_date.desc(), AgencyComparable.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/comparables", response_model=AgencyComparableRead, status_code=201)
@@ -451,6 +460,8 @@ def create_comparable(
 @router.get("/estimates", response_model=list[AgencyEstimateRead])
 def list_estimates(
     property_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -458,7 +469,7 @@ def list_estimates(
     query = db.query(AgencyEstimate).filter(AgencyEstimate.organization_id == context.organization_id)
     if property_id:
         query = query.filter(AgencyEstimate.property_id == property_id)
-    return query.order_by(AgencyEstimate.created_at.desc()).all()
+    return query.order_by(AgencyEstimate.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/estimates", response_model=AgencyEstimateRead, status_code=201)
@@ -516,6 +527,8 @@ def list_appointments(
     status: str | None = Query(default=None, pattern=r"^(scheduled|confirmed|completed|cancelled|no_show)$"),
     from_date: datetime | None = None,
     to_date: datetime | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -527,7 +540,7 @@ def list_appointments(
         query = query.filter(AgencyAppointment.starts_at >= from_date)
     if to_date:
         query = query.filter(AgencyAppointment.starts_at <= to_date)
-    return query.order_by(AgencyAppointment.starts_at).all()
+    return query.order_by(AgencyAppointment.starts_at).offset(offset).limit(limit).all()
 
 
 def _validate_appointment_links(db: Session, context: TenantContext, payload: AgencyAppointmentCreate) -> None:
@@ -598,7 +611,7 @@ def update_appointment(
 
 
 def _validate_signature_links(db: Session, context: TenantContext, payload: AgencySignatureEnvelopeCreate) -> None:
-    if payload.expires_at and payload.expires_at <= datetime.utcnow():
+    if payload.expires_at and payload.expires_at <= utcnow():
         raise HTTPException(422, "La date d'expiration doit être future.")
     if payload.mandate_id is not None and not db.query(AgencyMandate).filter_by(
         id=payload.mandate_id, organization_id=context.organization_id,
@@ -617,6 +630,8 @@ def _validate_signature_links(db: Session, context: TenantContext, payload: Agen
 @router.get("/signatures", response_model=list[AgencySignatureEnvelopeRead])
 def list_signature_envelopes(
     status: str | None = Query(default=None, pattern=r"^(draft|sent|partially_signed|signed|declined|expired)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -626,7 +641,7 @@ def list_signature_envelopes(
     )
     if status:
         query = query.filter(AgencySignatureEnvelope.status == status)
-    return query.order_by(AgencySignatureEnvelope.created_at.desc()).all()
+    return query.order_by(AgencySignatureEnvelope.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/signatures", response_model=AgencySignatureEnvelopeRead, status_code=201)
@@ -683,7 +698,7 @@ def send_signature_envelope(
     if item.status != "draft":
         raise HTTPException(409, "Seule une enveloppe brouillon peut être envoyée.")
     item.status = "sent"
-    item.sent_at = datetime.utcnow()
+    item.sent_at = utcnow()
     item.provider_envelope_id = item.provider_envelope_id or f"{item.provider}-{item.id}"
     record_audit(db, context, "send", "agency_signature_envelope", item.id)
     record_domain_event(
@@ -713,12 +728,12 @@ def update_signature_recipient(
         raise HTTPException(404, "Signataire introuvable.")
     envelope = db.get(AgencySignatureEnvelope, envelope_id)
     item.status = status
-    item.signed_at = datetime.utcnow() if status == "signed" else None
+    item.signed_at = utcnow() if status == "signed" else None
     if status == "declined":
         envelope.status = "declined"
     elif status == "signed" and all(recipient.status == "signed" for recipient in envelope.recipients):
         envelope.status = "signed"
-        envelope.completed_at = datetime.utcnow()
+        envelope.completed_at = utcnow()
     else:
         envelope.status = "partially_signed"
     record_audit(db, context, "update", "agency_signature_recipient", item.id, details={"status": status})
@@ -734,6 +749,8 @@ def update_signature_recipient(
 @router.get("/listings", response_model=list[AgencyListingRead])
 def list_listings(
     status: str | None = Query(default=None, pattern=r"^(draft|published|paused|withdrawn)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -741,7 +758,7 @@ def list_listings(
     query = db.query(AgencyListing).filter(AgencyListing.organization_id == context.organization_id)
     if status:
         query = query.filter(AgencyListing.status == status)
-    return query.order_by(AgencyListing.updated_at.desc()).all()
+    return query.order_by(AgencyListing.updated_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/listings", response_model=AgencyListingRead, status_code=201)
@@ -808,7 +825,7 @@ def publish_listing(
     item.attempts += 1
     item.status = "published"
     item.external_id = item.external_id or f"{item.portal}-{item.listing_id}"
-    item.published_at = datetime.utcnow()
+    item.published_at = utcnow()
     item.last_error = ""
     item.listing.status = "published"
     record_audit(db, context, "publish", "agency_listing_publication", item.id, details={"portal": item.portal})
@@ -895,7 +912,7 @@ def enroll_lead(
         sequence_id=payload.sequence_id,
         contact_id=payload.contact_id,
         opportunity_id=payload.opportunity_id,
-        next_action_at=datetime.utcnow(),
+        next_action_at=utcnow(),
     )
     db.add(item)
     db.flush()
@@ -936,17 +953,17 @@ def advance_lead_enrollment(
             title=step["title"],
             task_type=str(step.get("task_type", "follow_up")),
             priority=str(step.get("priority", "normal")),
-            due_date=(datetime.utcnow() + timedelta(days=int(step.get("delay_days", 0)))).date(),
+            due_date=(utcnow() + timedelta(days=int(step.get("delay_days", 0)))).date(),
             notes=str(step.get("notes", "")),
         ))
         item.current_step += 1
-        item.last_action_at = datetime.utcnow()
+        item.last_action_at = utcnow()
         if item.current_step >= len(steps):
             item.status = "completed"
             item.next_action_at = None
         else:
             next_step = steps[item.current_step]
-            item.next_action_at = datetime.utcnow() + timedelta(days=int(next_step.get("delay_days", 0)))
+            item.next_action_at = utcnow() + timedelta(days=int(next_step.get("delay_days", 0)))
     record_audit(db, context, "advance", "agency_lead_enrollment", item.id)
     record_domain_event(
         db, context, "agency_lead_enrollment.advanced", "agency_lead_enrollment", item.id,
@@ -960,6 +977,8 @@ def advance_lead_enrollment(
 @router.get("/tasks", response_model=list[AgencyTaskRead])
 def list_tasks(
     status: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -967,7 +986,7 @@ def list_tasks(
     query = db.query(AgencyTask).filter(AgencyTask.organization_id == context.organization_id)
     if status:
         query = query.filter(AgencyTask.status == status)
-    return query.order_by(AgencyTask.due_date.is_not(None), AgencyTask.due_date, AgencyTask.created_at.desc()).all()
+    return query.order_by(AgencyTask.due_date.is_not(None), AgencyTask.due_date, AgencyTask.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/tasks", response_model=AgencyTaskRead, status_code=201)

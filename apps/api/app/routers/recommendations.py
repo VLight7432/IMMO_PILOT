@@ -81,6 +81,8 @@ def _refresh_recommendations(brand: str, context: TenantContext, db: Session) ->
 def list_recommendations(
     brand: str = Query(default="BUSINESS"),
     refresh: bool = Query(default=True),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -95,7 +97,7 @@ def list_recommendations(
         Recommendation.organization_id == context.organization_id,
     ).order_by(
         Recommendation.generated_at.desc()
-    ).all()
+    ).offset(offset).limit(limit).all()
 
 
 @router.patch("/{recommendation_id}", response_model=RecommendationRead)

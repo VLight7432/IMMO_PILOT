@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from decimal import Decimal
 from sqlalchemy.orm import Session
 
@@ -50,6 +50,8 @@ def _read(item: Scenario) -> ScenarioRead:
 
 @router.get("/scenarios", response_model=list[ScenarioRead])
 def list_scenarios(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     context: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db),
 ):
@@ -58,7 +60,7 @@ def list_scenarios(
     ).filter(
         Scenario.organization_id == context.organization_id,
         site_scope(context, Property.site_id),
-    ).order_by(Scenario.created_at.desc()).all()]
+    ).order_by(Scenario.created_at.desc()).offset(offset).limit(limit).all()]
 
 
 @router.post("/scenarios", response_model=ScenarioRead, status_code=201)

@@ -20,7 +20,7 @@ services:
       context: ../apps/api
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-immopilot}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docker Compose}@db:5432/${POSTGRES_DB:-immopilot}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,https://vlight7432.github.io}
       APP_ENV: ${APP_ENV:-development}
     ports:
       - "8000:8000"

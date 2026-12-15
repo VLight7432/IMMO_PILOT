@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     property_completeness_enabled: bool = False
     database_url: str = "sqlite:///./immopilot.db"
     use_remote_database: bool = False
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,https://vlight7432.github.io"
     auth0_domain: str = ""
     supabase_url: str = ""
     supabase_publishable_key: str = ""
@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     document_storage_path: str = "./storage/documents"
     max_document_size_bytes: int = 20 * 1024 * 1024
     max_import_size_bytes: int = 10 * 1024 * 1024
+    api_session_ttl_seconds: int = 3600
     antivirus_command: str = ""
     # OCR is opt-in. Local adapters are registered in-process; shell commands
     # are never assembled from user input.
@@ -57,6 +58,8 @@ class Settings(BaseSettings):
     @property
     def allowed_origins(self) -> list[str]:
         origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        if self.app_env.lower() in {"production", "prod"} and "*" in origins:
+            raise ValueError("CORS wildcard interdit en production avec des credentials.")
         if self.app_env.lower() in {"development", "dev"}:
             for origin in (
                 "http://localhost:5173",
