@@ -551,6 +551,7 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [sessionFailed, setSessionFailed] = useState(false);
   const [assistantQuestion, setAssistantQuestion] = useState("Comment réduire mes dépenses immobilières ?");
   const [assistantResponse, setAssistantResponse] = useState<AssistantResponse | null>(null);
   const t = (key: string) => (translations[language][key] || translations.en[key] || key);
@@ -569,12 +570,14 @@ export default function App() {
   useEffect(() => {
     if (!isAuthenticated) {
       setToken("");
+      setSessionFailed(false);
       setOrganizationResolved(false);
       setResolvedOrganizationId("");
       setLoading(false);
       return;
     }
     setLoading(true);
+    setSessionFailed(false);
     getAccessTokenSilently()
       .then(async auth0Token => {
         const response = await fetch(`${API}/api/v1/auth/session`, {
@@ -590,6 +593,7 @@ export default function App() {
       })
       .catch(error => {
         setToken("");
+        setSessionFailed(true);
         setOrganizationResolved(false);
         setResolvedOrganizationId("");
         setLoading(false);
@@ -956,7 +960,10 @@ export default function App() {
   async function startLogin(screenHint?: "signup") {
     try {
       await loginWithRedirect({
-        authorizationParams: screenHint ? { screen_hint: screenHint } : undefined,
+        authorizationParams: {
+          ...(screenHint ? { screen_hint: screenHint } : {}),
+          ...(sessionFailed ? { prompt: "login" } : {}),
+        },
       });
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : t("sessionError"));
@@ -1620,7 +1627,7 @@ export default function App() {
     return <AuthLoadingScreen message={t("sessionLoading")} />;
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || sessionFailed) {
     return <AuthScreen language={language} mode={authMode} setMode={setAuthMode} error={error || auth0Error?.message || ""}
       onLogin={() => void startLogin()} onSignup={() => void startLogin("signup")} />;
   }
