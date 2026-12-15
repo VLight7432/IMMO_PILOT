@@ -19,6 +19,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       clientId={import.meta.env.VITE_AUTH0_CLIENT_ID}
       authorizationParams={{
         redirect_uri: `${window.location.origin}${import.meta.env.BASE_URL}`,
+        scope: "openid profile email",
       }}
     >
       <App />
