@@ -68,8 +68,19 @@ def unhandled_error_handler(request: Request, exception):
     return JSONResponse(
         status_code=500,
         content={"detail": "Erreur interne du serveur.", "request_id": request_id},
-        headers={"X-Request-ID": request_id},
+        headers={"X-Request-ID": request_id, **_cors_headers(request)},
     )
+
+
+def _cors_headers(request: Request) -> dict[str, str]:
+    origin = request.headers.get("Origin", "").strip()
+    if origin not in settings.allowed_origins:
+        return {}
+    return {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Vary": "Origin",
+    }
 
 app.add_middleware(
     CORSMiddleware,
@@ -88,7 +99,15 @@ async def security_headers(request, call_next):
     if not request_id or len(request_id) > 128:
         request_id = str(uuid4())
     request.state.request_id = request_id
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as exception:
+        logger.exception("Unhandled middleware error request_id=%s", request_id, exc_info=exception)
+        response = JSONResponse(
+            status_code=500,
+            content={"detail": "Erreur interne du serveur.", "request_id": request_id},
+            headers={"X-Request-ID": request_id, **_cors_headers(request)},
+        )
     response.headers["X-Request-ID"] = request_id
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
