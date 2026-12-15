@@ -153,6 +153,11 @@ def get_current_user(
                     if user:
                         _cache_remote_user(credentials.credentials, user)
                         return user
+                    if remote.get("email_verified") is False:
+                        raise HTTPException(
+                            403,
+                            "Adresse e-mail Auth0 non vérifiée. Vérifiez votre boîte e-mail puis reconnectez-vous.",
+                        )
             except (httpx.HTTPError, ValueError):
                 pass
     raise HTTPException(401, "Session invalide ou révoquée.", headers={"WWW-Authenticate": "Bearer"})
