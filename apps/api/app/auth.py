@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .models import AccessToken, Membership, Organization, User, MfaFactor
 from .config import settings
-from .time_utils import utcnow
+from .time_utils import utc_naive, utcnow
 
 logger = logging.getLogger(__name__)
 security = HTTPBearer(auto_error=False)
@@ -102,7 +102,7 @@ def get_current_user(
         # Compatibility with sessions issued before token-at-rest hashing.
         session = db.get(AccessToken, credentials.credentials)
         legacy_session = session is not None
-    if session and not session.revoked_at and session.expires_at and session.expires_at > utcnow() and session.user.is_active:
+    if session and not session.revoked_at and session.expires_at and utc_naive(session.expires_at) > utcnow() and session.user.is_active:
         if legacy_session:
             session.token = token_hash
             db.commit()

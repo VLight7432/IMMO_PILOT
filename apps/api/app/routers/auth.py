@@ -15,7 +15,7 @@ from ..schemas import (
 )
 from ..config import settings
 from ..rate_limit import enforce_rate_limit
-from ..time_utils import utcnow
+from ..time_utils import utc_naive, utcnow
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 
@@ -198,7 +198,7 @@ def request_password_reset(request: Request, payload: PasswordResetRequest, db: 
 @router.post("/password-reset/confirm", response_model=TokenRead)
 def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(get_db)):
     reset = db.get(PasswordResetToken, payload.token)
-    if not reset or reset.used_at or reset.expires_at <= utcnow() or not reset.user.is_active:
+    if not reset or reset.used_at or utc_naive(reset.expires_at) <= utcnow() or not reset.user.is_active:
         raise HTTPException(400, "Lien de récupération invalide ou expiré.")
     reset.user.password_hash = hash_password(payload.password)
     reset.used_at = utcnow()

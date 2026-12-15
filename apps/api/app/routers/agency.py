@@ -10,7 +10,7 @@ from ..entitlements import enforce_agency_task_limit
 from ..domain_events import record_domain_event
 from ..database import get_db
 from ..models import AgencyAppointment, AgencyComparable, AgencyComplianceCheck, AgencyContact, AgencyEstimate, AgencyLeadEnrollment, AgencyLeadSequence, AgencyListing, AgencyListingPublication, AgencyMandate, AgencyOpportunity, AgencySignatureEnvelope, AgencySignatureRecipient, AgencyTask, Document, Organization, Property
-from ..time_utils import utcnow
+from ..time_utils import utc_naive, utcnow
 from ..schemas import (
     AgencyContactCreate,
     AgencyContactRead,
@@ -611,7 +611,7 @@ def update_appointment(
 
 
 def _validate_signature_links(db: Session, context: TenantContext, payload: AgencySignatureEnvelopeCreate) -> None:
-    if payload.expires_at and payload.expires_at <= utcnow():
+    if payload.expires_at and utc_naive(payload.expires_at) <= utcnow():
         raise HTTPException(422, "La date d'expiration doit être future.")
     if payload.mandate_id is not None and not db.query(AgencyMandate).filter_by(
         id=payload.mandate_id, organization_id=context.organization_id,
