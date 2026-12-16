@@ -1,10 +1,15 @@
 # IMMO-PILOT — Cadrage fonctionnel MVP
 
 ## Objectif
-Construire trois expériences produits distinctes reposant sur un Core partagé :
+Construire un Core partagé dont le premier parcours commercial est BUSINESS
+multisite, puis décliner les expériences complémentaires :
 - PUBLIC : pilotage du patrimoine public.
 - BUSINESS : pilotage immobilier multisite.
 - HOME : budget et patrimoine immobilier personnel.
+- AGENCY : extension CRM et workflows pour les équipes immobilières.
+
+La différenciation porte sur la consolidation multisite, les décisions
+explicables et les workflows d'équipe, pas sur le prix de la gestion locative.
 
 ## Parcours MVP
 1. L'utilisateur ouvre l'interface correspondant à sa marque.
