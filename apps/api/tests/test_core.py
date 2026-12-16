@@ -913,11 +913,13 @@ def test_crud_and_operational_modules(client: TestClient):
         "period_end": "2026-01-31", "currency": "eur",
     })
     assert energy.status_code == 201
+    assigned_user_id = client.get("/api/v1/auth/me", headers=headers).json()["id"]
     maintenance = client.post("/api/v1/maintenance", headers=headers, json={
         "property_id": property_id, "title": "Boiler check", "due_date": "2026-12-10",
-        "estimated_cost": 250, "currency": "eur",
+        "estimated_cost": 250, "currency": "eur", "assigned_user_id": assigned_user_id,
     })
     assert maintenance.status_code == 201
+    assert maintenance.json()["assigned_user_id"] == assigned_user_id
     assert client.patch(f"/api/v1/maintenance/{maintenance.json()['id']}", headers=headers, json={
         "property_id": property_id, "title": "Boiler check", "status": "completed",
         "currency": "EUR",

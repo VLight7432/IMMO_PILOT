@@ -558,6 +558,7 @@ class EnergyReadingRead(EnergyReadingCreate):
 
 class MaintenanceCreate(BaseModel):
     property_id: int
+    assigned_user_id: int | None = None
     title: str = Field(min_length=1, max_length=180)
     description: str = ""
     supplier: str = ""

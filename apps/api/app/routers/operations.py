@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import EnergyReading, Expense, Lease, Loan, MaintenanceWorkOrder, Property
+from ..models import EnergyReading, Expense, Lease, Loan, MaintenanceWorkOrder, Membership, Property
 from ..schemas import EnergyReadingCreate, EnergyReadingRead, HomeBudgetSummary, LeaseCreate, LeaseRead, LeaseUpdate, LoanCreate, LoanRead, MaintenanceCreate, MaintenanceRead
 from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
 from ..time_utils import utcnow
@@ -22,6 +22,18 @@ def _property(db: Session, property_id: int, context: TenantContext) -> Property
     if not item:
         raise HTTPException(404, "Bien immobilier introuvable.")
     return item
+
+
+def _assigned_user(db: Session, assigned_user_id: int | None, context: TenantContext) -> None:
+    if assigned_user_id is None:
+        return
+    member = db.query(Membership).filter(
+        Membership.user_id == assigned_user_id,
+        Membership.organization_id == context.organization_id,
+        Membership.is_active.is_(True),
+    ).first()
+    if not member:
+        raise HTTPException(422, "Le responsable doit être un membre actif de l'organisation.")
 
 
 @router.get("/energy", response_model=list[EnergyReadingRead])
@@ -75,6 +87,7 @@ def create_maintenance(
     db: Session = Depends(get_db),
 ):
     _property(db, payload.property_id, context)
+    _assigned_user(db, payload.assigned_user_id, context)
     data = payload.model_dump()
     data["currency"] = payload.currency.upper()
     item = MaintenanceWorkOrder(**data, organization_id=context.organization_id)
@@ -99,6 +112,7 @@ def update_maintenance(
     ).first()
     if not item:
         raise HTTPException(404, "Intervention introuvable.")
+    _assigned_user(db, payload.assigned_user_id, context)
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(item, key, value.upper() if key == "currency" else value)
     if item.status == "completed" and not item.completed_at:

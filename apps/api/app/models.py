@@ -129,6 +129,7 @@ class MaintenanceWorkOrder(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), nullable=False, index=True)
     property_id: Mapped[int] = mapped_column(ForeignKey("properties.id"), nullable=False, index=True)
+    assigned_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(180), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="")
     supplier: Mapped[str] = mapped_column(String(160), default="")
