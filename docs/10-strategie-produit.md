@@ -53,3 +53,6 @@ gestion locative. La valeur défendue est la consolidation opérationnelle :
   BUSINESS.
 - Ne pas connecter Stripe Live, une banque ou des données réelles avant les
   critères Go/No-Go du pilote sandbox.
+
+Le diagnostic détaillé, les écarts à combler et les hypothèses de validation
+sont suivis dans `docs/11-diagnostic-marche-business.md`.
