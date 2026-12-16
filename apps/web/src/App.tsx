@@ -1603,6 +1603,7 @@ export function App() {
   const guidedActions = useMemo<GuidedAction[]>(() => {
     const actions: GuidedAction[] = [];
     if (properties.length === 0) actions.push({ title: "Créer votre premier bien", detail: "Le portefeuille est vide : commencez par enregistrer un actif.", section: "properties", priority: "high" });
+    if (brand === "BUSINESS" && sites.length < 2) actions.push({ title: "Configurer un second site", detail: "Ajoutez au moins deux sites pour activer la comparaison multisite.", section: "sites", priority: "normal" });
     if (!summary?.expense_count) actions.push({ title: "Enregistrer une première dépense", detail: "Ajoutez une charge pour activer les analyses de coûts.", section: "expenses", priority: "normal" });
     if (contracts.length === 0) actions.push({ title: "Ajouter vos contrats", detail: "Les échéances et alertes nécessitent des contrats suivis.", section: "contracts", priority: "normal" });
     if (alerts.length > 0) actions.push({ title: `Traiter ${alerts.length} alerte(s)`, detail: "Des échéances nécessitent votre attention.", section: "alerts", priority: "high" });
@@ -1615,13 +1616,14 @@ export function App() {
     }
     if (brand === "HOME" && loans.length === 0) actions.push({ title: "Renseigner vos crédits", detail: "Séparez capital, intérêts et échéances dans votre budget.", section: "loans", priority: "normal" });
     return actions.slice(0, 5);
-  }, [alerts, agencyContacts, agencyMandates, agencyOpportunities, agencyTasks, brand, contracts, loans, maintenance, properties, summary?.expense_count]);
+  }, [alerts, agencyContacts, agencyMandates, agencyOpportunities, agencyTasks, brand, contracts, loans, maintenance, properties, sites.length, summary?.expense_count]);
   const onboardingSteps = useMemo(() => [
     { label: "Organisation configurée", complete: Boolean(organizationId), section: "settings" },
     { label: "Premier bien enregistré", complete: properties.length > 0, section: "properties" },
+    ...(brand === "BUSINESS" ? [{ label: "Deux sites configurés", complete: sites.length >= 2, section: "sites" }] : []),
     { label: "Données financières ajoutées", complete: Boolean(summary?.expense_count), section: "expenses" },
     { label: brand === "AGENCY" ? "Premier contact créé" : "Premier contrat ajouté", complete: brand === "AGENCY" ? agencyContacts.length > 0 : contracts.length > 0, section: brand === "AGENCY" ? "agency" : "contracts" },
-  ], [agencyContacts.length, brand, contracts.length, organizationId, properties.length, summary?.expense_count]);
+  ], [agencyContacts.length, brand, contracts.length, organizationId, properties.length, sites.length, summary?.expense_count]);
   const onboardingProgress = Math.round(onboardingSteps.filter(step => step.complete).length / onboardingSteps.length * 100);
   const renderNavItem = (item: string[]) => {
     const [key, icon, label] = item;
