@@ -61,3 +61,6 @@ du test ; ces valeurs ne sont jamais affichées dans le rapport.
 Le test est accepté lorsque tous les contrôles ci-dessus passent, qu'aucune
 fuite inter-tenant n'est observée dans les logs, et que les métriques de charge
 restent sous les seuils définis par l'équipe d'exploitation.
+
+La décision globale du pilote suit les critères détaillés dans
+`docs/08-criteres-pilote-go-no-go.md`.
