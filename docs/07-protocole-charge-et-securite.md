@@ -26,6 +26,20 @@ locust -f tests/load/locustfile.py \
   --host http://localhost:8001
 ```
 
+Le dépôt fournit aussi un exécuteur sans dépendance supplémentaire :
+
+```bash
+cd apps/api
+python scripts/load_test.py \
+  --base-url http://127.0.0.1:8001 \
+  --token "$LOAD_TEST_TOKEN" \
+  --organization-id "$LOAD_TEST_ORGANIZATION_ID" \
+  --users 10 --rps 20 --duration 60
+```
+
+Le token et l'organisation doivent provenir de `seed_demo_data.py` sur une
+base SQLite isolée. Ne jamais utiliser un token de production ou de Preview.
+
 Les tokens et identifiants utilisés par ce test doivent être générés dans
 l'environnement de test et ne doivent jamais être commités.
 

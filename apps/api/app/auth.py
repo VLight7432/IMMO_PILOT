@@ -11,6 +11,7 @@ from threading import Lock
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from .database import get_db
@@ -103,10 +104,15 @@ def get_current_user(
         session = db.get(AccessToken, credentials.credentials)
         legacy_session = session is not None
     if session and not session.revoked_at and session.expires_at and utc_naive(session.expires_at) > utcnow() and session.user.is_active:
+        user = session.user
         if legacy_session:
-            session.token = token_hash
+            db.execute(
+                update(AccessToken)
+                .where(AccessToken.token == credentials.credentials)
+                .values(token=token_hash)
+            )
             db.commit()
-        return session.user
+        return user
     cached_user = _cached_remote_user(credentials.credentials, db)
     if cached_user:
         return cached_user
