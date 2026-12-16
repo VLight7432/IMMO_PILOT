@@ -1013,6 +1013,19 @@ export function App() {
     URL.revokeObjectURL(url);
   }
 
+  function downloadImportTemplate(resource: "properties" | "expenses") {
+    const headers = resource === "properties"
+      ? "name;brand;property_type;address;city;country;postal_code;surface_m2;status\n"
+      : "property_id;category;description;supplier;amount;currency;expense_date;status;recurring\n";
+    const blob = new Blob([headers], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `modele-${resource}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function exportPersonalData() {
     const response = await apiFetch("/api/v1/auth/me/export", {
       headers: bearerHeaders(token)
@@ -1926,6 +1939,7 @@ export function App() {
               <div className="panel-head"><div><span className="eyebrow">{t("conformity")}</span><h3>{t("documents")}</h3></div><span className="count">{visibleDocuments.length}/{documents.length} · {expiringDocuments} rétention(s) proche(s)</span></div>
               <form className="data-form inline-form" onSubmit={uploadDocument}><input required name="document" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" /><select value={documentUploadProperty} onChange={event => setDocumentUploadProperty(event.target.value)} aria-label="Associer à un bien"><option value="">Sans bien associé</option>{properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}</select><input required type="number" min="1" max="3650" value={retentionDays} onChange={event => setRetentionDays(event.target.value)} aria-label="Durée de rétention en jours" /><button className="primary-button">Téléverser</button></form>
               <form className="data-form inline-form" onSubmit={importData}><select name="resource" aria-label="Ressource à importer"><option value="properties">Biens immobiliers</option><option value="expenses">Dépenses</option></select><input required name="data-file" type="file" accept=".pdf,.csv,.xlsx" /><button className="secondary-button">Importer PDF/CSV/XLSX</button></form>
+              <div className="inline-actions"><span className="panel-subtitle">Besoin d’un format de départ ?</span><button type="button" className="secondary-button" onClick={() => downloadImportTemplate("properties")}>Modèle biens CSV</button><button type="button" className="secondary-button" onClick={() => downloadImportTemplate("expenses")}>Modèle dépenses CSV</button></div>
               {importResult && <div className="import-summary"><strong>Résultat de l’import</strong><span>{importResult.detected_rows} détectée(s) · {importResult.imported_rows} importée(s) · {importResult.rejected_rows} rejetée(s) · {importResult.duplicate_potentials} doublon(s) potentiel(s)</span>{importResult.ocr_required && <span>OCR requis pour ce PDF : aucun texte extractible n’a été détecté.</span>}{importResult.rejections.length > 0 && <ul>{importResult.rejections.map(item => <li key={`${item.line}-${item.reason}`}>Ligne {item.line} : {item.reason}</li>)}</ul>}</div>}
               <div className="property-filters"><input placeholder="Rechercher un fichier…" value={documentSearch} onChange={event => setDocumentSearch(event.target.value)} /><select aria-label="Filtrer par type" value={documentTypeFilter} onChange={event => setDocumentTypeFilter(event.target.value)}><option value="all">Tous les types</option>{Array.from(new Set(documents.map(document => document.content_type))).map(type => <option key={type} value={type}>{type}</option>)}</select><select aria-label="Filtrer par bien" value={documentPropertyFilter} onChange={event => setDocumentPropertyFilter(event.target.value)}><option value="all">Tous les biens</option>{properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}</select></div>
               <button className="secondary-button" onClick={purgeExpiredDocuments}>Purger les documents expirés</button>
