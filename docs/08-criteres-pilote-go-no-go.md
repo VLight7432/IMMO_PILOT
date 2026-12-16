@@ -51,6 +51,9 @@ résultats CI, le résultat de restauration, les métriques de charge et le jour
 des anomalies. Aucun token, mot de passe, contenu documentaire ou donnée
 personnelle ne doit figurer dans ces preuves.
 
+Le déroulé détaillé des sessions et les seuils d'activation sont décrits dans
+`docs/12-runbook-pilote-business.md`.
+
 ## Décision
 
 Le responsable technique signe `GO` uniquement lorsque tous les critères
