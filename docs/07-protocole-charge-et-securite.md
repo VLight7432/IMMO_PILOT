@@ -31,6 +31,21 @@ l'environnement de test et ne doivent jamais être commités.
 
 ## Contrôles de sécurité automatisés
 
+- Le rapport de préproduction peut être exécuté sans secret :
+
+```bash
+cd apps/api
+python scripts/preflight_report.py \
+  --base-url https://<deployment>.vercel.app \
+  --origin https://vlight7432.github.io \
+  --require-stripe
+```
+
+Le rapport vérifie `/health`, `/ready`, le pré-vol CORS et le rejet d'un
+webhook Stripe non signé. Pour ajouter les contrôles authentifiés de base,
+fournir `PREFLIGHT_TOKEN` et `PREFLIGHT_ORGANIZATION_ID` dans l'environnement
+du test ; ces valeurs ne sont jamais affichées dans le rapport.
+
 - Un utilisateur d'une organisation ne peut lire ou modifier aucune ressource
   d'une autre organisation.
 - Un membre limité au site A ne voit ni les biens ni les agrégats du site B.

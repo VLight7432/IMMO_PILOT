@@ -1,0 +1,54 @@
+name: Preproduction preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "API base URL to check"
+        required: true
+        type: string
+      origin:
+        description: "Frontend origin expected in CORS"
+        required: true
+        default: "https://vlight7432.github.io"
+        type: string
+      require_stripe:
+        description: "Require Stripe webhook configuration"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r apps/api/requirements.txt
+
+      - name: Run preflight report
+        run: |
+          python apps/api/scripts/preflight_report.py \
+            --base-url "${{ inputs.base_url }}" \
+            --origin "${{ inputs.origin }}" \
+            ${{ inputs.require_stripe && '--require-stripe' || '' }} \
+            | tee preflight-report.json
+
+      - name: Upload preflight report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preflight-report
+          path: preflight-report.json
