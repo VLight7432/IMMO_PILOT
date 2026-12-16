@@ -86,3 +86,6 @@ agrégées et le journal anonymisé des anomalies. La décision est :
   paiement.
 
 Le passage aux données réelles et à Stripe Live reste exclu de ce pilote.
+
+Le format de mesure et la procédure d'incident sont détaillés dans
+`docs/13-mesure-et-support-pilote.md`.
