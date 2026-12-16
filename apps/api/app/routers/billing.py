@@ -5,11 +5,12 @@ import time
 from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
-from ..models import Organization, Subscription
+from ..models import Organization, StripeWebhookEvent, Subscription
 from ..audit import record_audit
 from ..entitlements import PLAN_LIMITS, current_plan
 from ..tenancy import TenantContext, get_tenant_context, require_roles
@@ -177,16 +178,34 @@ async def stripe_webhook(
     payload = await request.body()
     if not stripe_signature or not _verify_signature(payload, stripe_signature, settings.stripe_webhook_secret):
         raise HTTPException(400, "Signature Stripe invalide.")
-    event = json.loads(payload)
+    try:
+        event = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "Événement Stripe invalide.") from exc
+    event_id = event.get("id")
     event_type = event.get("type")
+    if not isinstance(event_id, str) or not event_id or not isinstance(event_type, str) or not event_type:
+        raise HTTPException(400, "Événement Stripe incomplet.")
+    db.add(StripeWebhookEvent(event_id=event_id, event_type=event_type))
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return
     obj = event.get("data", {}).get("object", {})
     metadata = obj.get("metadata") or {}
     organization_id = metadata.get("organization_id") or obj.get("client_reference_id")
+    if organization_id:
+        try:
+            organization_id = int(organization_id)
+        except (TypeError, ValueError) as exc:
+            db.rollback()
+            raise HTTPException(400, "Organisation Stripe invalide.") from exc
     if organization_id and event_type in {
         "checkout.session.completed", "invoice.paid", "customer.subscription.updated",
     }:
         subscription = db.query(Subscription).filter(
-            Subscription.organization_id == int(organization_id)
+            Subscription.organization_id == organization_id
         ).first()
         if subscription:
             subscription.status = "active"
@@ -198,14 +217,13 @@ async def stripe_webhook(
             period_end = obj.get("current_period_end")
             if period_end:
                 subscription.current_period_end = datetime.fromtimestamp(period_end, tz=timezone.utc).date()
-            db.commit()
     elif organization_id and event_type in {"invoice.payment_failed", "customer.subscription.deleted"}:
         subscription = db.query(Subscription).filter(
-            Subscription.organization_id == int(organization_id)
+            Subscription.organization_id == organization_id
         ).first()
         if subscription:
             subscription.status = "past_due" if event_type == "invoice.payment_failed" else "canceled"
-            db.commit()
+    db.commit()
 
 
 def _verify_signature(payload: bytes, header: str, secret: str) -> bool:

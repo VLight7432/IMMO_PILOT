@@ -632,6 +632,14 @@ class DomainEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
 
 
+class StripeWebhookEvent(Base):
+    __tablename__ = "stripe_webhook_events"
+    event_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), nullable=True, index=True)
+    processed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
 class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
     token: Mapped[str] = mapped_column(String(128), primary_key=True)

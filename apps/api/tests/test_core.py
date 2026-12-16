@@ -1436,6 +1436,7 @@ def test_organization_members_finance_exports_and_billing(client: TestClient, mo
     monkeypatch.setattr(settings, "stripe_webhook_secret", secret)
     monkeypatch.setattr(settings, "stripe_price_ids", "business-pro=price_test")
     event = json.dumps({
+        "id": "evt_checkout_test",
         "type": "checkout.session.completed",
         "data": {"object": {
             "metadata": {"organization_id": str(organization_id)},
@@ -1450,6 +1451,7 @@ def test_organization_members_finance_exports_and_billing(client: TestClient, mo
         "Stripe-Signature": f"t={timestamp},v1={signature}",
     }).status_code == 204
     failed_event = json.dumps({
+        "id": "evt_failed_test",
         "type": "invoice.payment_failed",
         "data": {"object": {"metadata": {"organization_id": str(organization_id)}}},
     }).encode()
@@ -1459,6 +1461,10 @@ def test_organization_members_finance_exports_and_billing(client: TestClient, mo
     assert client.post("/api/v1/billing/webhook", content=failed_event, headers={
         "Stripe-Signature": f"t={timestamp},v1={failed_signature}",
     }).status_code == 204
+    assert client.post("/api/v1/billing/webhook", content=event, headers={
+        "Stripe-Signature": f"t={timestamp},v1={signature}",
+    }).status_code == 204
+    assert client.get("/api/v1/subscriptions/current", headers=headers).json()["status"] == "past_due"
     assert client.get("/api/v1/properties", headers={
         "Authorization": headers["Authorization"], "X-Organization-ID": "invalid",
     }).status_code == 400
