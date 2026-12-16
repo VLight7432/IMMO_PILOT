@@ -60,3 +60,13 @@ Le responsable technique signe `GO` uniquement lorsque tous les critères
 obligatoires sont verts. Sinon, il signe `NO-GO`, consigne les écarts et fixe une
 nouvelle date de revue. Le passage à Stripe Live ou aux données réelles est une
 décision séparée, après le pilote sandbox.
+
+## État des preuves au 16 décembre 2026
+
+- Smoke navigateur Chromium : validé (`1 passed`) sur le rendu de l’application.
+- Test de charge synthétique : validé, 1 200 requêtes à 20 requêtes/seconde,
+  0 erreur, p95 de 8,84 ms sur l’API locale.
+- Parcours navigateur Auth0 authentifié, expiration, logout et isolation :
+  encore à exécuter avec des comptes Auth0 de test dédiés.
+- Restauration complète Supabase/PostgreSQL et Storage : encore à exécuter
+  dans un projet isolé.
