@@ -10,7 +10,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ["react", "react-dom"],
-          auth: ["@auth0/auth0-react"],
         },
       },
     },
