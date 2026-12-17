@@ -99,6 +99,7 @@ type ServiceRequestCategory = "maintenance" | "plumbing" | "electrical" | "heati
 type ServiceRequestPriority = "low" | "normal" | "high" | "urgent";
 type ServiceRequestStatus = "open" | "in_progress" | "resolved" | "closed";
 type ServiceRequest = { id: number; property_id: number; lease_id: number; title: string; description: string; category: ServiceRequestCategory; priority: ServiceRequestPriority; status: ServiceRequestStatus; requester_user_id: number; created_at: string; updated_at: string };
+type StakeholderInteraction = { id: number; property_id: number; stakeholder_type: "owner" | "tenant" | "insurer" | "provider"; stakeholder_name: string; contact_email: string; channel: string; direction: "inbound" | "outbound"; subject: string; message: string; status: "open" | "waiting" | "resolved" | "archived"; next_action_date: string | null; created_at: string; updated_at: string };
 type PortalOverviewWithRole = PortalOverview & { role?: "owner" | "tenant" };
 type GuidedAction = { title: string; detail: string; section: string; priority: "high" | "normal" };
 const API = API_BASE_URL;
@@ -473,6 +474,7 @@ export function App() {
   const [agencyActionPlan, setAgencyActionPlan] = useState<AgencyActionPlan | null>(null);
   const [portalOverview, setPortalOverview] = useState<PortalOverviewWithRole | null>(null);
   const [portalRequests, setPortalRequests] = useState<ServiceRequest[]>([]);
+  const [stakeholderInteractions, setStakeholderInteractions] = useState<StakeholderInteraction[]>([]);
   const [newPortalRequest, setNewPortalRequest] = useState<{
     property_id: string;
     category: ServiceRequestCategory;
@@ -517,6 +519,7 @@ export function App() {
   const [editingSite, setEditingSite] = useState<Site | null>(null);
   const [newMember, setNewMember] = useState({ email: "", role: "collaborateur" });
   const [newMaintenance, setNewMaintenance] = useState({ property_id: "", assigned_user_id: "", title: "", due_date: "", estimated_cost: "" });
+  const [newStakeholderInteraction, setNewStakeholderInteraction] = useState({ property_id: "", stakeholder_type: "tenant" as StakeholderInteraction["stakeholder_type"], stakeholder_name: "", contact_email: "", channel: "email", direction: "outbound" as StakeholderInteraction["direction"], subject: "", message: "", status: "open" as StakeholderInteraction["status"], next_action_date: "" });
   const [newLoan, setNewLoan] = useState({ property_id: "", name: "", lender: "", principal: "", outstanding_principal: "", monthly_payment: "", next_payment_date: "" });
   const [newBusinessCost, setNewBusinessCost] = useState({ activity: "", employee_count: "", amount: "", period_start: "", period_end: "" });
   const [businessCostSearch, setBusinessCostSearch] = useState("");
@@ -853,6 +856,14 @@ export function App() {
       .catch(error => { if (active) setError(error instanceof Error ? error.message : t("dataLoadError")); });
     return () => { active = false; };
   }, [brand, businessCostActivityFilter, businessCostEndFilter, businessCostStartFilter, currency, organizationId, organizationResolved, resolvedOrganizationId, token]);
+
+  useEffect(() => {
+    if (!token || !organizationId || !organizationResolved || resolvedOrganizationId !== organizationId) return;
+    apiFetch("/api/v1/stakeholder-interactions?limit=100", { headers: bearerHeaders(token, organizationId) })
+      .then(response => response.ok ? response.json() as Promise<StakeholderInteraction[]> : Promise.reject(new Error("interactions")))
+      .then(setStakeholderInteractions)
+      .catch(() => setStakeholderInteractions([]));
+  }, [organizationId, organizationResolved, resolvedOrganizationId, token]);
 
   useEffect(() => {
     if (!token || !organizationId || !organizationResolved || resolvedOrganizationId !== organizationId || brand !== "AGENCY") return;
@@ -1262,6 +1273,18 @@ export function App() {
     });
     if (!response.ok) { setMessage(t("createMaintenanceError")); return; }
     setMaintenance([...maintenance, await response.json() as Maintenance]); setNewMaintenance({ property_id: "", assigned_user_id: "", title: "", due_date: "", estimated_cost: "" }); setSection("maintenance");
+  }
+
+  async function addStakeholderInteraction(event: FormEvent) {
+    event.preventDefault();
+    const response = await apiFetch("/api/v1/stakeholder-interactions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...bearerHeaders(token, organizationId) },
+      body: JSON.stringify({ ...newStakeholderInteraction, property_id: Number(newStakeholderInteraction.property_id), next_action_date: newStakeholderInteraction.next_action_date || null }),
+    });
+    if (!response.ok) { setMessage("Impossible d’enregistrer l’interaction."); return; }
+    setStakeholderInteractions([await response.json() as StakeholderInteraction, ...stakeholderInteractions]);
+    setNewStakeholderInteraction({ property_id: "", stakeholder_type: "tenant", stakeholder_name: "", contact_email: "", channel: "email", direction: "outbound", subject: "", message: "", status: "open", next_action_date: "" });
   }
 
   async function addLoan(event: FormEvent) {
@@ -1682,7 +1705,7 @@ export function App() {
     ["sites", "▦", t("sites")], ["members", "♙", t("members")], ["documents", "▤", t("documents")],
   ];
   const operationsNav = [
-    ["maintenance", "⚒", t("maintenance")], ["recommendations", "✧", t("recommendations")],
+    ["maintenance", "⚒", t("maintenance")], ["interactions", "↔", "Interactions"], ["recommendations", "✧", t("recommendations")],
     ["alerts", "!", t("alerts")], ...brandNav, ["exports", "⇩", t("exports")],
   ];
   const activeSectionLabel = [...coreNav, ...operationsNav].find(([key]) => key === section)?.[2]
@@ -1984,6 +2007,7 @@ export function App() {
             </section>;
           })()}
 
+          {section === "interactions" && <section className="panel standalone-panel"><div className="panel-head"><div><span className="eyebrow">RELATION PARTIES PRENANTES</span><h3>Interactions administratives</h3></div><span className="count">{stakeholderInteractions.filter(item => item.status !== "resolved" && item.status !== "archived").length} à suivre</span></div><p className="analysis-note">Centralisez les échanges avec le propriétaire, le locataire, l’assureur et les prestataires, avec une prochaine action explicite.</p><form className="data-form" onSubmit={addStakeholderInteraction}><select required value={newStakeholderInteraction.property_id} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, property_id: e.target.value })}><option value="">Bien concerné</option>{properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}</select><select value={newStakeholderInteraction.stakeholder_type} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, stakeholder_type: e.target.value as StakeholderInteraction["stakeholder_type"] })}><option value="owner">Propriétaire</option><option value="tenant">Locataire</option><option value="insurer">Assurance</option><option value="provider">Prestataire</option></select><input required placeholder="Nom du contact" value={newStakeholderInteraction.stakeholder_name} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, stakeholder_name: e.target.value })} /><input type="email" placeholder="Email" value={newStakeholderInteraction.contact_email} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, contact_email: e.target.value })} /><select value={newStakeholderInteraction.channel} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, channel: e.target.value })}><option value="email">Email</option><option value="phone">Téléphone</option><option value="portal">Portail</option><option value="meeting">Réunion</option><option value="letter">Courrier</option></select><select value={newStakeholderInteraction.direction} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, direction: e.target.value as StakeholderInteraction["direction"] })}><option value="outbound">Sortant</option><option value="inbound">Entrant</option></select><input required placeholder="Objet" value={newStakeholderInteraction.subject} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, subject: e.target.value })} /><textarea placeholder="Résumé de l’échange et décision" value={newStakeholderInteraction.message} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, message: e.target.value })} /><select value={newStakeholderInteraction.status} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, status: e.target.value as StakeholderInteraction["status"] })}><option value="open">À traiter</option><option value="waiting">En attente</option><option value="resolved">Résolu</option></select><input type="date" aria-label="Prochaine action" value={newStakeholderInteraction.next_action_date} onChange={e => setNewStakeholderInteraction({ ...newStakeholderInteraction, next_action_date: e.target.value })} /><button className="primary-button">Enregistrer l’interaction</button></form><div className="property-list">{stakeholderInteractions.map(item => { const property = properties.find(current => current.id === item.property_id); return <div className="property-row" key={item.id}><div className="property-icon">↔</div><div className="property-info"><strong>{item.subject}</strong><span>{item.stakeholder_name} · {item.stakeholder_type} · {property?.name || "Bien inconnu"} · {item.channel}</span><span>{item.message || "Aucun résumé"} · prochaine action : {item.next_action_date || "non définie"}</span></div><span className="status-badge">{item.status}</span></div>; })}</div></section>}
           {section === "maintenance" && <section className="panel standalone-panel"><div className="panel-head"><div><span className="eyebrow">{t("operations")}</span><h3>{t("maintenance")}</h3></div><span className="count">{maintenance.length} intervention(s)</span></div><form className="data-form" onSubmit={addMaintenance}><select required value={newMaintenance.property_id} onChange={e => setNewMaintenance({ ...newMaintenance, property_id: e.target.value })}><option value="">Choisir un bien</option>{properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}</select><select value={newMaintenance.assigned_user_id} onChange={e => setNewMaintenance({ ...newMaintenance, assigned_user_id: e.target.value })}><option value="">Responsable (optionnel)</option>{members.filter(member => member.is_active).map(member => <option key={member.user_id} value={member.user_id}>Membre #{member.user_id} · {member.role}</option>)}</select><input required placeholder="Titre de l’intervention" value={newMaintenance.title} onChange={e => setNewMaintenance({ ...newMaintenance, title: e.target.value })} /><input type="date" value={newMaintenance.due_date} onChange={e => setNewMaintenance({ ...newMaintenance, due_date: e.target.value })} /><input type="number" min="0" step="0.01" placeholder="Coût estimé EUR" value={newMaintenance.estimated_cost} onChange={e => setNewMaintenance({ ...newMaintenance, estimated_cost: e.target.value })} /><button className="primary-button">Créer l’intervention</button></form><div className="property-list">{maintenance.map(item => <div className="property-row" key={item.id}><div className="property-icon">⚒</div><div className="property-info"><strong>{item.title}</strong><span>{item.status} · échéance {item.due_date || "non définie"} · {item.assigned_user_id ? `Responsable #${item.assigned_user_id}` : "Non assignée"}</span></div><div className="property-area">{money.format(item.estimated_cost)}</div>{item.status !== "completed" && <button className="secondary-button" onClick={() => completeMaintenance(item)}>Terminer</button>}</div>)}</div></section>}
 
           {section === "loans" && <section className="panel standalone-panel"><div className="panel-head"><div><span className="eyebrow">HOME</span><h3>{t("homeLoans")}</h3></div><span className="count">{loans.length} crédit(s)</span></div><form className="data-form" onSubmit={addLoan}><select required value={newLoan.property_id} onChange={e => setNewLoan({ ...newLoan, property_id: e.target.value })}><option value="">Choisir un bien</option>{properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}</select><input required placeholder="Nom du crédit" value={newLoan.name} onChange={e => setNewLoan({ ...newLoan, name: e.target.value })} /><input placeholder="Prêteur" value={newLoan.lender} onChange={e => setNewLoan({ ...newLoan, lender: e.target.value })} /><input required type="number" min="0" step="0.01" placeholder="Capital initial EUR" value={newLoan.principal} onChange={e => setNewLoan({ ...newLoan, principal: e.target.value })} /><input type="number" min="0" step="0.01" placeholder="Capital restant dû EUR" value={newLoan.outstanding_principal} onChange={e => setNewLoan({ ...newLoan, outstanding_principal: e.target.value })} /><input type="number" min="0" step="0.01" placeholder="Mensualité EUR" value={newLoan.monthly_payment} onChange={e => setNewLoan({ ...newLoan, monthly_payment: e.target.value })} /><button className="primary-button">Enregistrer le crédit</button></form><div className="property-list">{loans.map(loan => <div className="property-row" key={loan.id}><div className="property-icon">⌁</div><div className="property-info"><strong>{loan.name}</strong><span>{loan.lender || "Prêteur non renseigné"} · {loan.status}</span></div><div className="property-area">{money.format(loan.outstanding_principal)}</div></div>)}</div></section>}
