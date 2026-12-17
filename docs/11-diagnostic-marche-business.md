@@ -23,6 +23,7 @@ responsabilités, pas l'absence d'un énième registre de loyers.
 | Collaboration | Rôles, périmètres site, commentaires, audit et notifications | Aucun accès hors périmètre et aucune action critique non attribuée |
 | Onboarding | Import guidé, validation des erreurs, détection des doublons et progression | Un portefeuille synthétique est importé sans assistance technique |
 | Gestion locative française | Indexation des loyers avec aperçu, date d'effet, arrondi monétaire et historique auditable | Une révision de loyer est calculée puis vérifiée avant application |
+| Quittances et échéanciers | Génération mensuelle idempotente des appels de loyer avec échéance et numéro de quittance | Un mois est généré sans doublon et les éléments déjà produits sont signalés |
 | Interopérabilité | Exports fiables et API avant les connecteurs lourds | Les données exportées sont réutilisables par la comptabilité |
 
 ## Ce qu'il ne faut pas prioriser maintenant
