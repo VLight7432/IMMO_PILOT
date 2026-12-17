@@ -794,8 +794,15 @@ def test_stakeholder_interactions_capture_follow_up_and_isolation(client: TestCl
     assert client.patch(
         f"/api/v1/stakeholder-interactions/{created.json()['id']}",
         headers=second_headers,
-        json={"property_id": property_id, "stakeholder_type": "insurer", "stakeholder_name": "Intrus", "subject": "Accès interdit"},
+        json={"status": "resolved"},
     ).status_code == 404
+    updated = client.patch(
+        f"/api/v1/stakeholder-interactions/{created.json()['id']}",
+        headers=first_headers,
+        json={"status": "resolved", "next_action_date": None},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["status"] == "resolved"
 
 
 def test_expense_validation_and_tenant_isolation(client: TestClient):

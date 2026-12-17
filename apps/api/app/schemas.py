@@ -600,6 +600,12 @@ class StakeholderInteractionRead(StakeholderInteractionCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+class StakeholderInteractionUpdate(BaseModel):
+    status: Literal["open", "waiting", "resolved", "archived"] | None = None
+    next_action_date: date | None = None
+    message: str | None = None
+
+
 class RentChargeCreate(BaseModel):
     lease_id: int
     period_start: date

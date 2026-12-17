@@ -5,7 +5,7 @@ from ..audit import record_audit
 from ..database import get_db
 from ..domain_events import record_domain_event
 from ..models import Property, StakeholderInteraction
-from ..schemas import StakeholderInteractionCreate, StakeholderInteractionRead
+from ..schemas import StakeholderInteractionCreate, StakeholderInteractionRead, StakeholderInteractionUpdate
 from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
 
 router = APIRouter(prefix="/api/v1/stakeholder-interactions", tags=["stakeholder-interactions"])
@@ -71,7 +71,7 @@ def create_interaction(
 @router.patch("/{interaction_id}", response_model=StakeholderInteractionRead)
 def update_interaction(
     interaction_id: int,
-    payload: StakeholderInteractionCreate,
+    payload: StakeholderInteractionUpdate,
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
@@ -82,8 +82,10 @@ def update_interaction(
     ).first()
     if not item:
         raise HTTPException(404, "Interaction introuvable.")
-    _property(db, context, payload.property_id)
-    for key, value in payload.model_dump().items():
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        return item
+    for key, value in changes.items():
         setattr(item, key, value)
     record_audit(db, context, "update", "stakeholder_interaction", item.id, details={"status": item.status})
     db.commit()
