@@ -22,6 +22,7 @@ responsabilités, pas l'absence d'un énième registre de loyers.
 | Décision | Recommandation avec données sources, hypothèses, impact et action suivante | Un utilisateur explique pourquoi il accepte ou refuse une recommandation |
 | Collaboration | Rôles, périmètres site, commentaires, audit et notifications | Aucun accès hors périmètre et aucune action critique non attribuée |
 | Onboarding | Import guidé, validation des erreurs, détection des doublons et progression | Un portefeuille synthétique est importé sans assistance technique |
+| Gestion locative française | Indexation des loyers avec aperçu, date d'effet, arrondi monétaire et historique auditable | Une révision de loyer est calculée puis vérifiée avant application |
 | Interopérabilité | Exports fiables et API avant les connecteurs lourds | Les données exportées sont réutilisables par la comptabilité |
 
 ## Ce qu'il ne faut pas prioriser maintenant

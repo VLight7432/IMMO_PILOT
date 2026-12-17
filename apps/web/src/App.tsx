@@ -529,6 +529,7 @@ export function App() {
   const [leaseStatusFilter, setLeaseStatusFilter] = useState("all");
   const [leaseSearch, setLeaseSearch] = useState("");
   const [editingLease, setEditingLease] = useState<Lease | null>(null);
+  const [indexationDraft, setIndexationDraft] = useState({ lease_id: "", old_index: "", new_index: "", effective_date: "" });
   const [retentionDays, setRetentionDays] = useState("365");
   const [documentSearch, setDocumentSearch] = useState("");
   const [documentTypeFilter, setDocumentTypeFilter] = useState("all");
@@ -1337,6 +1338,24 @@ export function App() {
     setMessage("Bail mis à jour.");
   }
 
+  async function indexLeaseRent(event: FormEvent) {
+    event.preventDefault();
+    const lease = leases.find(item => item.id === Number(indexationDraft.lease_id));
+    const oldIndex = Number(indexationDraft.old_index);
+    const newIndex = Number(indexationDraft.new_index);
+    const preview = lease && oldIndex > 0 && newIndex > 0 ? Math.round(lease.monthly_rent * newIndex / oldIndex * 100) / 100 : null;
+    if (!lease || preview === null || !window.confirm(`Appliquer l’indexation de ${money.format(lease.monthly_rent)} à ${money.format(preview)} par mois ?`)) return;
+    const response = await apiFetch(`/api/v1/rental-ledger/leases/${indexationDraft.lease_id}/indexation?old_index=${encodeURIComponent(indexationDraft.old_index)}&new_index=${encodeURIComponent(indexationDraft.new_index)}&effective_date=${encodeURIComponent(indexationDraft.effective_date)}`, {
+      method: "POST",
+      headers: bearerHeaders(token, organizationId),
+    });
+    if (!response.ok) { setMessage(await apiError(response, "Impossible d’appliquer l’indexation.")); return; }
+    const result = await response.json() as { lease_id: number; new_monthly_rent: number; disclaimer: string };
+    setLeases(items => items.map(item => item.id === result.lease_id && indexationDraft.effective_date <= new Date().toISOString().slice(0, 10) ? { ...item, monthly_rent: result.new_monthly_rent } : item));
+    setIndexationDraft({ lease_id: "", old_index: "", new_index: "", effective_date: "" });
+    setMessage(`Indexation appliquée : ${money.format(result.new_monthly_rent)}/mois. ${result.disclaimer}`);
+  }
+
   async function deleteLease(lease: Lease) {
     if (!window.confirm("Supprimer ce bail ?")) return;
     const response = await apiFetch(`/api/v1/home/leases/${lease.id}`, { method: "DELETE", headers: bearerHeaders(token, organizationId) });
@@ -1961,11 +1980,16 @@ export function App() {
             const query = leaseSearch.trim().toLowerCase();
             const visibleLeases = leases.filter(lease => (!query || `${lease.tenant_name} ${lease.tenant_email}`.toLowerCase().includes(query)) && (leaseStatusFilter === "all" || lease.status === leaseStatusFilter));
             const monthlyTotal = visibleLeases.filter(lease => lease.status === "active").reduce((total, lease) => total + lease.monthly_rent, 0);
+            const selectedIndexationLease = leases.find(lease => lease.id === Number(indexationDraft.lease_id));
+            const indexationPreview = selectedIndexationLease && Number(indexationDraft.old_index) > 0 && Number(indexationDraft.new_index) > 0
+              ? Math.round(selectedIndexationLease.monthly_rent * Number(indexationDraft.new_index) / Number(indexationDraft.old_index) * 100) / 100
+              : null;
             return <section className="panel standalone-panel">
               <div className="panel-head"><div><span className="eyebrow">HOME</span><h3>{t("rentalManagement")}</h3></div><span className="count">{visibleLeases.length}/{leases.length} · {money.format(monthlyTotal)}/mois actif</span></div>
               <div className="analysis-grid"><Metric label="Baux actifs" value={visibleLeases.filter(lease => lease.status === "active").length} note="dans le filtre courant" icon="⌂" /><Metric label="Loyer mensuel" value={money.format(monthlyTotal)} note="hors baux terminés" icon="€" /></div>
               <form className="data-form" onSubmit={addLease}><select value={leasePropertyType} onChange={e => { setLeasePropertyType(e.target.value); setNewLease({ ...newLease, property_id: "" }); }}><option value="">Tous les types de biens</option>{Array.from(new Set(properties.map(property => property.property_type).filter(Boolean))).sort().map(propertyType => <option key={propertyType} value={propertyType}>{propertyType}</option>)}</select><select required value={newLease.property_id} onChange={e => setNewLease({ ...newLease, property_id: e.target.value })}><option value="">Choisir un bien</option>{properties.filter(property => !leasePropertyType || property.property_type === leasePropertyType).map(property => <option key={property.id} value={property.id}>{property.name} · {property.property_type}</option>)}</select><input required placeholder="Nom du locataire" value={newLease.tenant_name} onChange={e => setNewLease({ ...newLease, tenant_name: e.target.value })} /><input type="email" placeholder="Email du locataire" value={newLease.tenant_email} onChange={e => setNewLease({ ...newLease, tenant_email: e.target.value })} /><input required type="number" min="0.01" step="0.01" placeholder="Loyer mensuel EUR" value={newLease.monthly_rent} onChange={e => setNewLease({ ...newLease, monthly_rent: e.target.value })} /><input required type="date" value={newLease.start_date} onChange={e => setNewLease({ ...newLease, start_date: e.target.value })} /><input type="date" value={newLease.end_date} onChange={e => setNewLease({ ...newLease, end_date: e.target.value })} /><button className="primary-button">Enregistrer le bail</button></form>
               <div className="property-filters"><input placeholder="Rechercher un locataire…" value={leaseSearch} onChange={e => setLeaseSearch(e.target.value)} /><select aria-label="Filtrer par statut" value={leaseStatusFilter} onChange={e => setLeaseStatusFilter(e.target.value)}><option value="all">Tous les statuts</option><option value="active">Actifs</option><option value="draft">Brouillons</option><option value="ended">Terminés</option><option value="terminated">Résiliés</option></select></div>
+              <form className="data-form inline-form" onSubmit={indexLeaseRent}><select required aria-label="Bail à indexer" value={indexationDraft.lease_id} onChange={e => setIndexationDraft({ ...indexationDraft, lease_id: e.target.value })}><option value="">Bail à indexer</option>{leases.filter(lease => lease.status === "active").map(lease => <option key={lease.id} value={lease.id}>{lease.tenant_name} · {money.format(lease.monthly_rent)}/mois</option>)}</select><input required type="number" min="0.01" step="0.001" placeholder="Indice ancien" value={indexationDraft.old_index} onChange={e => setIndexationDraft({ ...indexationDraft, old_index: e.target.value })} /><input required type="number" min="0.01" step="0.001" placeholder="Indice nouveau" value={indexationDraft.new_index} onChange={e => setIndexationDraft({ ...indexationDraft, new_index: e.target.value })} /><input required type="date" value={indexationDraft.effective_date} onChange={e => setIndexationDraft({ ...indexationDraft, effective_date: e.target.value })} />{indexationPreview !== null && <span className="status-badge">Aperçu : {money.format(indexationPreview)}/mois</span>}<button className="secondary-button" type="submit">Appliquer l’indexation</button></form>
               <div className="property-list">{visibleLeases.map(lease => { const property = properties.find(item => item.id === lease.property_id); return <div className="property-row" key={lease.id}><div className="property-icon">⌂</div><div className="property-info"><strong>{lease.tenant_name}</strong><span>{property?.name || "Bien inconnu"} · {lease.tenant_email || "Email non renseigné"} · {formatDate(lease.start_date)} → {formatDate(lease.end_date)}</span></div><span className="status-badge">{lease.status}</span><div className="property-area">{money.format(lease.monthly_rent)} <button className="secondary-button" type="button" onClick={() => setEditingLease({ ...lease })}>Modifier</button><button className="secondary-button danger-button" type="button" onClick={() => deleteLease(lease)}>Supprimer</button></div></div>; })}</div>
               {editingLease && <form className="data-form inline-form" onSubmit={updateLease}><input required value={editingLease.tenant_name} onChange={e => setEditingLease({ ...editingLease, tenant_name: e.target.value })} /><input type="email" value={editingLease.tenant_email} onChange={e => setEditingLease({ ...editingLease, tenant_email: e.target.value })} /><input required type="number" min="0.01" step="0.01" value={editingLease.monthly_rent} onChange={e => setEditingLease({ ...editingLease, monthly_rent: Number(e.target.value) })} /><input required type="date" value={editingLease.start_date} onChange={e => setEditingLease({ ...editingLease, start_date: e.target.value })} /><input type="date" value={editingLease.end_date || ""} onChange={e => setEditingLease({ ...editingLease, end_date: e.target.value || null })} /><select value={editingLease.status} onChange={e => setEditingLease({ ...editingLease, status: e.target.value })}><option value="draft">Brouillon</option><option value="active">Actif</option><option value="ended">Terminé</option><option value="terminated">Résilié</option></select><button className="primary-button" type="submit">{t("save")}</button><button className="secondary-button" type="button" onClick={() => setEditingLease(null)}>Annuler</button></form>}
             </section>;
