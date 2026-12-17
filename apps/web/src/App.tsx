@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { useAuth0 } from "@auth0/auth0-react";
+import type { User as SupabaseUser } from "@supabase/supabase-js";
 import type { FormEvent } from "react";
 import { API_BASE_URL, apiFetch, bearerHeaders } from "./api/client";
 import ErrorBoundary from "./ErrorBoundary";
+import { supabase, supabaseAuthConfigured } from "./lib/supabase";
 
 type Brand = "PUBLIC" | "BUSINESS" | "HOME" | "AGENCY";
 type Summary = {
@@ -426,21 +427,14 @@ const copy: Record<Brand, { name: string; taglineKey: string; descriptionKey: st
 };
 
 export function App() {
-  const {
-    error: auth0Error,
-    getAccessTokenSilently,
-    isAuthenticated,
-    isLoading: auth0Loading,
-    loginWithRedirect,
-    logout: auth0Logout,
-    user,
-  } = useAuth0();
+  const [authUser, setAuthUser] = useState<SupabaseUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [token, setToken] = useState("");
   const [organizationId, setOrganizationId] = useState(() => localStorage.getItem("immopilot_organization") || "");
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [organizationResolved, setOrganizationResolved] = useState(false);
   const [resolvedOrganizationId, setResolvedOrganizationId] = useState("");
-  const userEmail = user?.email || "";
+  const userEmail = authUser?.email || "";
   const [language, setLanguage] = useState<Language>(() => (localStorage.getItem("immopilot_language") as Language) || "fr");
   const [currency, setCurrency] = useState(() => localStorage.getItem("immopilot_currency") || "EUR");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -564,6 +558,8 @@ export function App() {
   const [assistantResponse, setAssistantResponse] = useState<AssistantResponse | null>(null);
   const t = (key: string) => (translations[language][key] || translations.en[key] || key);
 
+  const isAuthenticated = Boolean(authUser);
+
   async function apiError(response: Response, fallback: string) {
     const requestId = response.headers.get("X-Request-ID");
     try {
@@ -581,7 +577,26 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!supabaseAuthConfigured) {
+      setAuthLoading(false);
+      setError("Supabase Auth n’est pas configuré. Renseignez VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY.");
+      return;
+    }
+    let active = true;
+    supabase.auth.getSession()
+      .then(({ data }) => { if (active) setAuthUser(data.session?.user || null); })
+      .finally(() => { if (active) setAuthLoading(false); });
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setAuthUser(session?.user || null);
+    });
+    return () => {
+      active = false;
+      subscription.subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) {
       setToken("");
       setSessionFailed(false);
       setOrganizationResolved(false);
@@ -591,12 +606,13 @@ export function App() {
     }
     setLoading(true);
     setSessionFailed(false);
-    getAccessTokenSilently()
-      .then(async auth0Token => {
-        if (!auth0Token) throw new Error(t("sessionError"));
+    supabase.auth.getSession()
+      .then(async ({ data }) => {
+        const accessToken = data.session?.access_token;
+        if (!accessToken) throw new Error(t("sessionError"));
         const response = await apiFetch("/api/v1/auth/session", {
           method: "POST",
-          headers: bearerHeaders(auth0Token),
+          headers: bearerHeaders(accessToken),
         });
         if (!response.ok) throw new Error(await apiError(response, t("sessionError")));
         const session = await response.json() as { access_token?: string };
@@ -613,7 +629,7 @@ export function App() {
         setLoading(false);
         setError(error instanceof Error ? error.message : t("sessionError"));
       });
-  }, [getAccessTokenSilently, isAuthenticated]);
+  }, [authUser]);
 
   useEffect(() => {
     if (!token) return;
@@ -979,16 +995,25 @@ export function App() {
     if (!availableSections.has(section)) setSection("dashboard");
   }, [brand, section]);
 
-  async function startLogin(screenHint?: "signup") {
-    try {
-      await loginWithRedirect({
-        authorizationParams: {
-          ...(screenHint ? { screen_hint: screenHint } : {}),
-          ...(sessionFailed ? { prompt: "login" } : {}),
-        },
-      });
-    } catch (loginError) {
-      setError(loginError instanceof Error ? loginError.message : t("sessionError"));
+  async function startOAuth(provider: "google" | "azure") {
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}` },
+    });
+    if (oauthError) setError(oauthError.message);
+  }
+
+  async function authenticateWithPassword(email: string, password: string, mode: "login" | "register") {
+    setError("");
+    const result = mode === "register"
+      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}` } })
+      : await supabase.auth.signInWithPassword({ email, password });
+    if (result.error) {
+      setError(result.error.message);
+      return;
+    }
+    if (mode === "register" && !result.data.session) {
+      setMessage("Compte créé. Vérifiez votre adresse e-mail avant de vous connecter.");
     }
   }
 
@@ -1010,7 +1035,7 @@ export function App() {
     setOrganizationId("");
     setOrganizationResolved(false);
     setResolvedOrganizationId("");
-    await auth0Logout({ logoutParams: { returnTo: `${window.location.origin}${import.meta.env.BASE_URL}` } });
+    await supabase.auth.signOut();
   }
 
   async function downloadExport(resource: "properties" | "expenses", extension: "csv" | "xlsx" | "pdf") {
@@ -1731,15 +1756,16 @@ export function App() {
     access: t("requestCategoryAccess"),
     other: t("requestCategoryOther"),
   };
-  const userInitials = (user?.name || user?.email || "IP").split(/[\s@]+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join("");
+  const userInitials = (authUser?.user_metadata?.full_name || authUser?.email || "IP").split(/[\s@]+/).filter(Boolean).slice(0, 2).map((part: string) => part[0].toUpperCase()).join("");
 
-  if (auth0Loading) {
+  if (authLoading) {
     return <AuthLoadingScreen message={t("sessionLoading")} />;
   }
 
   if (!isAuthenticated || sessionFailed) {
-    return <AuthScreen language={language} mode={authMode} setMode={setAuthMode} error={error || auth0Error?.message || ""}
-      onLogin={() => void startLogin()} onSignup={() => void startLogin("signup")} />;
+    return <AuthScreen language={language} mode={authMode} setMode={setAuthMode} error={error}
+      onPasswordAuth={(email, password) => void authenticateWithPassword(email, password, authMode)}
+      onOAuth={provider => void startOAuth(provider)} />;
   }
 
   if (!token || !organizationResolved) {
@@ -2294,22 +2320,28 @@ export default function AppWithErrorBoundary() {
 }
 
 function AuthScreen({
-  language, mode, setMode, error, onLogin, onSignup
+  language, mode, setMode, error, onPasswordAuth, onOAuth
 }: {
   language: Language;
   mode: "login" | "register";
   setMode: (mode: "login" | "register") => void;
   error: string;
-  onLogin: () => void;
-  onSignup: () => void;
+  onPasswordAuth: (email: string, password: string) => void;
+  onOAuth: (provider: "google" | "azure") => void;
 }) {
   const t = (key: string) => translations[language][key] || translations.en[key] || key;
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onPasswordAuth(email, password);
+  };
   return <main className="landing-shell">
     <nav className="landing-nav">
       <div className="landing-logo"><div className="brand-mark">IP</div><div><strong>IMMO-PILOT</strong><span>REAL ESTATE INTELLIGENCE</span></div></div>
       <div className="landing-nav-actions">
-        <button className="landing-login" onClick={onLogin}>{t("signIn")}</button>
-        <button className="primary-button" onClick={onSignup}>{t("createAccount")}</button>
+        <button className="landing-login" onClick={() => setMode("login")}>{t("signIn")}</button>
+        <button className="primary-button" onClick={() => setMode("register")}>{t("createAccount")}</button>
       </div>
     </nav>
 
@@ -2319,8 +2351,16 @@ function AuthScreen({
         <h1>Le cockpit intelligent de votre patrimoine immobilier.</h1>
         <p>IMMO-PILOT centralise vos biens, vos coûts, vos contrats et vos équipes pour transformer chaque donnée immobilière en décision opérationnelle.</p>
         <div className="landing-cta-row">
-          <button className="primary-button landing-cta" onClick={onSignup}>{t("createSpace")} <span>→</span></button>
-          <button className="landing-text-button" onClick={onLogin}>{t("alreadyAccount")} <span>→</span></button>
+          <form className="auth-form" onSubmit={submit}>
+            <input required type="email" placeholder="Email" value={email} onChange={event => setEmail(event.target.value)} />
+            <input required type="password" minLength={8} placeholder="Mot de passe (8 caractères minimum)" value={password} onChange={event => setPassword(event.target.value)} />
+            <button className="primary-button landing-cta" type="submit">{mode === "register" ? t("createSpace") : t("signIn")} <span>→</span></button>
+          </form>
+          <div className="landing-auth-providers">
+            <button className="secondary-button" type="button" onClick={() => onOAuth("google")}>Continuer avec Google</button>
+            <button className="secondary-button" type="button" onClick={() => onOAuth("azure")}>Continuer avec Microsoft</button>
+          </div>
+          <button className="landing-text-button" onClick={() => setMode(mode === "register" ? "login" : "register")}>{mode === "register" ? t("alreadyAccount") : t("createAccount")} <span>→</span></button>
         </div>
         {error && <div className="notice error landing-error">{error}</div>}
         <div className="landing-trust"><span><i>✓</i> Données centralisées</span><span><i>✓</i> Isolation par organisation</span><span><i>✓</i> Démarrage guidé</span></div>
@@ -2355,7 +2395,7 @@ function AuthScreen({
 
     <section className="landing-bottom-cta">
       <div><span className="eyebrow landing-eyebrow">VOTRE PROCHAIN DÉCIDEUR</span><h2>Votre patrimoine mérite mieux qu’un tableur dispersé.</h2><p>Créez votre espace sécurisé et explorez IMMO-PILOT avec vos premières données de démonstration.</p></div>
-      <button className="primary-button landing-cta" onClick={onSignup}>{t("createDemo")} <span>→</span></button>
+      <button className="primary-button landing-cta" onClick={() => setMode("register")}>{t("createDemo")} <span>→</span></button>
     </section>
     <footer className="landing-footer"><span>IMMO-PILOT · Real Estate Intelligence</span><span>Une base claire pour des décisions immobilières durables.</span></footer>
   </main>;

@@ -10,7 +10,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@auth0/auth0-react": "2.31.0",
+    "@supabase/supabase-js": "^2.120.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
