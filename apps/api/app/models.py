@@ -159,6 +159,25 @@ class ServiceRequest(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class StakeholderInteraction(Base):
+    __tablename__ = "stakeholder_interactions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), nullable=False, index=True)
+    property_id: Mapped[int] = mapped_column(ForeignKey("properties.id"), nullable=False, index=True)
+    stakeholder_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    stakeholder_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    contact_email: Mapped[str] = mapped_column(String(255), default="")
+    channel: Mapped[str] = mapped_column(String(20), nullable=False, default="email")
+    direction: Mapped[str] = mapped_column(String(20), nullable=False, default="outbound")
+    subject: Mapped[str] = mapped_column(String(180), nullable=False)
+    message: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    next_action_date: Mapped[date] = mapped_column(Date, nullable=True)
+    created_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class Loan(Base):
     __tablename__ = "loans"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)

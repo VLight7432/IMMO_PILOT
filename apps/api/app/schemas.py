@@ -578,6 +578,28 @@ class MaintenanceRead(MaintenanceCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+class StakeholderInteractionCreate(BaseModel):
+    property_id: int
+    stakeholder_type: Literal["owner", "tenant", "insurer", "provider"]
+    stakeholder_name: str = Field(min_length=1, max_length=160)
+    contact_email: str = Field(default="", max_length=255)
+    channel: Literal["email", "phone", "portal", "meeting", "letter"] = "email"
+    direction: Literal["inbound", "outbound"] = "outbound"
+    subject: str = Field(min_length=1, max_length=180)
+    message: str = ""
+    status: Literal["open", "waiting", "resolved", "archived"] = "open"
+    next_action_date: date | None = None
+
+
+class StakeholderInteractionRead(StakeholderInteractionCreate):
+    id: int
+    organization_id: int
+    created_by_user_id: int
+    created_at: datetime
+    updated_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
 class RentChargeCreate(BaseModel):
     lease_id: int
     period_start: date

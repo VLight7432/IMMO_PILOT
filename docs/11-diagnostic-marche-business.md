@@ -19,6 +19,7 @@ responsabilités, pas l'absence d'un énième registre de loyers.
 | --- | --- | --- |
 | Vue portefeuille | Comparaison sites, coûts/m², énergie, occupation et alertes dans un même cockpit | Un responsable produit un arbitrage multisite sans tableur externe |
 | Opérations | Demandes, tâches, maintenance, échéances, responsables et statut | Une intervention passe de signalée à clôturée avec historique |
+| Parties prenantes | Journal d’échanges avec propriétaire, locataire, assurance et prestataire, prochaine action et statut | Un dossier reste traçable jusqu’à sa résolution sans échange dispersé |
 | Décision | Recommandation avec données sources, hypothèses, impact et action suivante | Un utilisateur explique pourquoi il accepte ou refuse une recommandation |
 | Collaboration | Rôles, périmètres site, commentaires, audit et notifications | Aucun accès hors périmètre et aucune action critique non attribuée |
 | Onboarding | Import guidé, validation des erreurs, détection des doublons et progression | Un portefeuille synthétique est importé sans assistance technique |

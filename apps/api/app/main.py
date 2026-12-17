@@ -12,7 +12,7 @@ from .config import settings
 from .database import Base, engine, ensure_legacy_columns
 from .database import get_db
 from . import models
-from .routers import properties, expenses, dashboard, contracts, recommendations, auth, organizations, imports, exports, alerts, documents, subscriptions, sites, finance, scenarios, billing, operations, business, audit, comparators, accounting, agency, readiness, events, rental_ledger, bank_reconciliation, analytics, portals
+from .routers import properties, expenses, dashboard, contracts, recommendations, auth, organizations, imports, exports, alerts, documents, subscriptions, sites, finance, scenarios, billing, operations, business, audit, comparators, accounting, agency, readiness, events, rental_ledger, bank_reconciliation, analytics, portals, stakeholders
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +153,7 @@ app.include_router(rental_ledger.router)
 app.include_router(bank_reconciliation.router)
 app.include_router(analytics.router)
 app.include_router(portals.router)
+app.include_router(stakeholders.router)
 
 @app.get("/health", tags=["system"])
 def health():

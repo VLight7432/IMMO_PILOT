@@ -770,6 +770,34 @@ def test_staff_service_requests_are_organization_scoped(client: TestClient):
     ).status_code == 404
 
 
+def test_stakeholder_interactions_capture_follow_up_and_isolation(client: TestClient):
+    _, _, first_headers = _account(client, "stakeholder-first@example.invalid")
+    _, _, second_headers = _account(client, "stakeholder-second@example.invalid")
+    property_response = client.post("/api/v1/properties", headers=first_headers, json={"name": "Stakeholder property"})
+    property_id = property_response.json()["id"]
+    created = client.post("/api/v1/stakeholder-interactions", headers=first_headers, json={
+        "property_id": property_id,
+        "stakeholder_type": "insurer",
+        "stakeholder_name": "Assureur pilote",
+        "contact_email": "sinistres@example.invalid",
+        "channel": "email",
+        "direction": "outbound",
+        "subject": "Déclaration de dégât des eaux",
+        "message": "Pièces justificatives transmises.",
+        "status": "waiting",
+        "next_action_date": "2027-01-05",
+    })
+    assert created.status_code == 201
+    assert created.json()["status"] == "waiting"
+    assert client.get("/api/v1/stakeholder-interactions", headers=first_headers).json()[0]["stakeholder_type"] == "insurer"
+    assert client.get("/api/v1/stakeholder-interactions", headers=second_headers).json() == []
+    assert client.patch(
+        f"/api/v1/stakeholder-interactions/{created.json()['id']}",
+        headers=second_headers,
+        json={"property_id": property_id, "stakeholder_type": "insurer", "stakeholder_name": "Intrus", "subject": "Accès interdit"},
+    ).status_code == 404
+
+
 def test_expense_validation_and_tenant_isolation(client: TestClient):
     _, _, first_headers = _account(client, "expense-validation-first@example.invalid")
     _, _, second_headers = _account(client, "expense-validation-second@example.invalid")
