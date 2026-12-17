@@ -80,7 +80,7 @@ type BusinessCost = { id: number; activity: string; employee_count: number; amou
 type BusinessCostSummary = { currency: string; total_amount: number; total_employees: number; cost_per_employee: number };
 type ScenarioDraft = { name: string; reference_cost: string; estimated_cost: string; implementation_cost: string; transition_cost: string; analysis_months: string };
 type ScenarioComparison = { name: string; analysis_months: number; gross_saving: number; net_saving: number; payback_months: number | null };
-type ImportResult = { detected_rows: number; imported_rows: number; rejected_rows: number; duplicate_potentials: number; ocr_required: boolean; rejections: { line: number; reason: string }[] };
+type ImportResult = { preview: boolean; detected_rows: number; imported_rows: number; rejected_rows: number; duplicate_potentials: number; ocr_required: boolean; rejections: { line: number; reason: string }[] };
 type InsuranceOfferDraft = { provider: string; annual_premium: string; deductible: string; expected_claims: string; coverage_score: string };
 type EnergyOfferDraft = { provider: string; annual_cost: string; setup_cost: string; renewable_score: string };
 type ComparatorResult = { provider: string; first_year_cost: number; coverage_score?: number; renewable_score?: number };
@@ -550,6 +550,7 @@ export function App() {
   const [insuranceResults, setInsuranceResults] = useState<ComparatorResult[]>([]);
   const [energyResults, setEnergyResults] = useState<ComparatorResult[]>([]);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [importPreview, setImportPreview] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -1390,7 +1391,7 @@ export function App() {
     if (!file.files?.[0]) return;
     const body = new FormData();
     body.append("file", file.files[0]);
-    const response = await apiFetch(`/api/v1/imports/${resource}`, {
+    const response = await apiFetch(`/api/v1/imports/${resource}?preview=${importPreview}`, {
       method: "POST",
       headers: bearerHeaders(token, organizationId),
       body,
@@ -1398,7 +1399,7 @@ export function App() {
     if (!response.ok) { setError(await apiError(response, t("importFileError"))); return; }
     const result = await response.json() as ImportResult;
     setImportResult(result);
-    setMessage(result.ocr_required ? t("ocrRequired") : `${result.imported_rows} ${t("importSummary")} ${result.rejected_rows} ${t("importSummary")}`);
+    setMessage(result.ocr_required ? t("ocrRequired") : `${result.preview ? "Prévisualisation : " : ""}${result.imported_rows} ${t("importSummary")} ${result.rejected_rows} ${t("importSummary")}`);
     setSection("documents");
   }
 
@@ -1938,9 +1939,9 @@ export function App() {
             return <section className="panel standalone-panel">
               <div className="panel-head"><div><span className="eyebrow">{t("conformity")}</span><h3>{t("documents")}</h3></div><span className="count">{visibleDocuments.length}/{documents.length} · {expiringDocuments} rétention(s) proche(s)</span></div>
               <form className="data-form inline-form" onSubmit={uploadDocument}><input required name="document" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" /><select value={documentUploadProperty} onChange={event => setDocumentUploadProperty(event.target.value)} aria-label="Associer à un bien"><option value="">Sans bien associé</option>{properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}</select><input required type="number" min="1" max="3650" value={retentionDays} onChange={event => setRetentionDays(event.target.value)} aria-label="Durée de rétention en jours" /><button className="primary-button">Téléverser</button></form>
-              <form className="data-form inline-form" onSubmit={importData}><select name="resource" aria-label="Ressource à importer"><option value="properties">Biens immobiliers</option><option value="expenses">Dépenses</option></select><input required name="data-file" type="file" accept=".pdf,.csv,.xlsx" /><button className="secondary-button">Importer PDF/CSV/XLSX</button></form>
+              <form className="data-form inline-form" onSubmit={importData}><select name="resource" aria-label="Ressource à importer"><option value="properties">Biens immobiliers</option><option value="expenses">Dépenses</option></select><input required name="data-file" type="file" accept=".pdf,.csv,.xlsx" /><label className="settings-field"><span>Mode prévisualisation</span><input type="checkbox" checked={importPreview} onChange={event => setImportPreview(event.target.checked)} /></label><button className="secondary-button">{importPreview ? "Prévisualiser" : "Importer" } PDF/CSV/XLSX</button></form>
               <div className="inline-actions"><span className="panel-subtitle">Besoin d’un format de départ ?</span><button type="button" className="secondary-button" onClick={() => downloadImportTemplate("properties")}>Modèle biens CSV</button><button type="button" className="secondary-button" onClick={() => downloadImportTemplate("expenses")}>Modèle dépenses CSV</button></div>
-              {importResult && <div className="import-summary"><strong>Résultat de l’import</strong><span>{importResult.detected_rows} détectée(s) · {importResult.imported_rows} importée(s) · {importResult.rejected_rows} rejetée(s) · {importResult.duplicate_potentials} doublon(s) potentiel(s)</span>{importResult.ocr_required && <span>OCR requis pour ce PDF : aucun texte extractible n’a été détecté.</span>}{importResult.rejections.length > 0 && <ul>{importResult.rejections.map(item => <li key={`${item.line}-${item.reason}`}>Ligne {item.line} : {item.reason}</li>)}</ul>}</div>}
+              {importResult && <div className="import-summary"><strong>{importResult.preview ? "Prévisualisation de l’import" : "Résultat de l’import"}</strong><span>{importResult.detected_rows} détectée(s) · {importResult.imported_rows} valide(s) · {importResult.rejected_rows} rejetée(s) · {importResult.duplicate_potentials} doublon(s) potentiel(s)</span>{importResult.preview && <span>Aucune donnée n’a été enregistrée.</span>}{importResult.ocr_required && <span>OCR requis pour ce PDF : aucun texte extractible n’a été détecté.</span>}{importResult.rejections.length > 0 && <ul>{importResult.rejections.map(item => <li key={`${item.line}-${item.reason}`}>Ligne {item.line} : {item.reason}</li>)}</ul>}</div>}
               <div className="property-filters"><input placeholder="Rechercher un fichier…" value={documentSearch} onChange={event => setDocumentSearch(event.target.value)} /><select aria-label="Filtrer par type" value={documentTypeFilter} onChange={event => setDocumentTypeFilter(event.target.value)}><option value="all">Tous les types</option>{Array.from(new Set(documents.map(document => document.content_type))).map(type => <option key={type} value={type}>{type}</option>)}</select><select aria-label="Filtrer par bien" value={documentPropertyFilter} onChange={event => setDocumentPropertyFilter(event.target.value)}><option value="all">Tous les biens</option>{properties.map(property => <option key={property.id} value={property.id}>{property.name}</option>)}</select></div>
               <button className="secondary-button" onClick={purgeExpiredDocuments}>Purger les documents expirés</button>
               <button className="secondary-button" onClick={retryDocumentStorageCleanup}>Relancer le stockage</button>

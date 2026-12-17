@@ -3,7 +3,7 @@ import io
 from zipfile import BadZipFile
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from pypdf import PdfReader
@@ -104,6 +104,7 @@ def _number_any(row: dict, keys: tuple[str, ...]) -> float:
 async def import_resource(
     resource: str,
     file: UploadFile = File(...),
+    preview: bool = Query(default=False),
     context: TenantContext = Depends(require_roles("administrateur", "gestionnaire")),
     db: Session = Depends(get_db),
 ):
@@ -186,15 +187,19 @@ async def import_resource(
             imported += 1
         except (TypeError, ValueError) as error:
             rejected.append({"line": line_number, "reason": str(error)})
-    db.commit()
-    record_audit(db, context, "import", resource, details={
-        "detected_rows": len(rows),
-        "imported_rows": imported,
-        "rejected_rows": len(rejected),
-    })
-    db.commit()
+    if preview:
+        db.rollback()
+    else:
+        db.commit()
+        record_audit(db, context, "import", resource, details={
+            "detected_rows": len(rows),
+            "imported_rows": imported,
+            "rejected_rows": len(rejected),
+        })
+        db.commit()
     return {
         "resource": resource,
+        "preview": preview,
         "detected_rows": len(rows),
         "imported_rows": imported,
         "rejected_rows": len(rejected),

@@ -1243,6 +1243,15 @@ def test_documents_imports_recommendations_and_property_lifecycle(client: TestCl
     )
     assert imported.status_code == 200
     assert imported.json()["imported_rows"] == 1
+    preview = client.post(
+        "/api/v1/imports/properties?preview=true",
+        headers=headers,
+        files={"file": ("preview.csv", io.BytesIO(b"name,brand,city,surface_m2\nPreview only,BUSINESS,Lyon,50\n"), "text/csv")},
+    )
+    assert preview.status_code == 200
+    assert preview.json()["preview"] is True
+    assert preview.json()["imported_rows"] == 1
+    assert not any(item["name"] == "Preview only" for item in client.get("/api/v1/properties", headers=headers).json())
     property_id = client.get("/api/v1/properties", headers=headers).json()[0]["id"]
     expense = client.post("/api/v1/expenses", headers=headers, json={
         "property_id": property_id, "category": "Energy", "amount": 40000,
