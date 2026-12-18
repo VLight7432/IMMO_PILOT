@@ -150,6 +150,53 @@ def test_supabase_email_confirmation_is_required(
     assert response.status_code == 200
 
 
+def test_verified_supabase_identity_migrates_legacy_auth0_link(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    class RemoteResponse:
+        def __init__(self, payload: dict):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    remote = {
+        "sub": "auth0-subject",
+        "email": "migrated@example.invalid",
+        "email_verified": True,
+    }
+    monkeypatch.setattr(settings, "supabase_url", "")
+    monkeypatch.setattr(settings, "supabase_publishable_key", "")
+    monkeypatch.setattr(settings, "auth0_domain", "auth0.example.invalid")
+    monkeypatch.setattr(
+        "app.auth.httpx.get",
+        lambda *args, **kwargs: RemoteResponse(remote),
+    )
+    assert client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": "Bearer auth0-token"},
+    ).status_code == 200
+
+    remote.clear()
+    remote.update({
+        "id": "supabase-subject",
+        "email": "migrated@example.invalid",
+        "email_confirmed_at": "2026-12-15T14:00:00Z",
+        "confirmed_at": "2026-12-15T14:00:00Z",
+    })
+    monkeypatch.setattr(settings, "supabase_url", "https://supabase.example.invalid")
+    monkeypatch.setattr(settings, "supabase_publishable_key", "test-key")
+    monkeypatch.setattr(settings, "auth0_domain", "")
+    assert client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": "Bearer supabase-token"},
+    ).status_code == 200
+
+
 def test_domain_events_are_recorded_and_tenant_scoped(client: TestClient):
     _, organization, headers = _account(client, "events@example.invalid")
     response = client.post("/api/v1/properties", headers=headers, json={

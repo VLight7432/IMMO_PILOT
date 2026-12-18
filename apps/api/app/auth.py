@@ -208,23 +208,31 @@ def _sync_external_user(
         return None
     if not user:
         user = db.query(User).filter(User.email == email).first()
-        if user and (user.external_provider or user.external_subject):
+    if user and (user.external_provider or user.external_subject):
+        # A verified Supabase identity may take over a legacy Auth0 link
+        # during the provider migration, while other identity collisions
+        # remain rejected.
+        if not (
+            provider == "supabase"
+            and verified
+            and user.external_provider == "auth0"
+        ):
             return None
-        if not user:
-            user = User(
-                email=email,
-                full_name=(remote.get("user_metadata") or {}).get("full_name")
-                or remote.get("name")
-                or remote.get("nickname")
-                or email,
-                password_hash=hash_password(secrets.token_urlsafe(32)),
-            )
-            db.add(user)
-            db.flush()
-        user.external_provider = provider
-        user.external_subject = subject
-        db.commit()
-        db.refresh(user)
+    if not user:
+        user = User(
+            email=email,
+            full_name=(remote.get("user_metadata") or {}).get("full_name")
+            or remote.get("name")
+            or remote.get("nickname")
+            or email,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+        )
+        db.add(user)
+        db.flush()
+    user.external_provider = provider
+    user.external_subject = subject
+    db.commit()
+    db.refresh(user)
     if not db.query(Membership).filter(Membership.user_id == user.id).first():
         organization = Organization(name=f"Espace de {user.full_name or user.email}", brand="BUSINESS")
         db.add(organization)
