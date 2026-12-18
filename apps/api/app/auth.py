@@ -209,14 +209,10 @@ def _sync_external_user(
     if not user:
         user = db.query(User).filter(User.email == email).first()
     if user and (user.external_provider or user.external_subject):
-        # A verified Supabase identity may take over a legacy Auth0 link
-        # during the provider migration, while other identity collisions
-        # remain rejected.
-        if not (
-            provider == "supabase"
-            and verified
-            and user.external_provider == "auth0"
-        ):
+        # A verified Supabase identity may take over an existing external
+        # link during the provider migration; unverified collisions remain
+        # rejected.
+        if not (provider == "supabase" and verified):
             return None
     if not user:
         user = User(
