@@ -164,7 +164,7 @@ def readiness(
         }
     checks["authentication"] = {
         "ready": bool(settings.auth0_domain),
-        "label": "Authentification Auth0",
+        "label": "Authentification externe",
     }
     storage_ready = (
         settings.document_storage_provider.lower() == "supabase"

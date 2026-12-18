@@ -191,6 +191,12 @@ def test_verified_supabase_identity_migrates_legacy_auth0_link(
     monkeypatch.setattr(settings, "supabase_url", "https://supabase.example.invalid")
     monkeypatch.setattr(settings, "supabase_publishable_key", "test-key")
     monkeypatch.setattr(settings, "auth0_domain", "")
+    session_response = client.post(
+        "/api/v1/auth/session",
+        headers={"Authorization": "Bearer supabase-token"},
+    )
+    assert session_response.status_code == 200
+    assert session_response.json()["access_token"]
     assert client.get(
         "/api/v1/auth/me",
         headers={"Authorization": "Bearer supabase-token"},
