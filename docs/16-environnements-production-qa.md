@@ -8,7 +8,7 @@ utiliser un token Supabase QA avec l'API production.
 | Environnement | Frontend | API | Supabase |
 | --- | --- | --- | --- |
 | Production | GitHub Pages | `https://immo-pilot-ten.vercel.app` | projet production |
-| QA | preview/local | déploiement API QA séparé | `lhlzidjfbsmijpohwklg` |
+| QA | preview/local | `https://immo-pilot-qa-api.vercel.app` | `lhlzidjfbsmijpohwklg` |
 
 ## Production
 
@@ -25,8 +25,8 @@ Utiliser uniquement des comptes créés dans le projet Supabase production.
 
 ## QA
 
-Créer un déploiement API séparé, par exemple `immo-pilot-qa-api`, avec les
-variables serveur du projet `lhlzidjfbsmijpohwklg` :
+Le déploiement API QA `https://immo-pilot-qa-api.vercel.app` est créé. Il doit
+recevoir les variables serveur du projet `lhlzidjfbsmijpohwklg` :
 
 ```text
 APP_ENV=qa
