@@ -135,3 +135,47 @@ pas.
 
 La sortie de la séquence est un choix de segment et de promesse, pas une
 validation générale de toutes les fonctionnalités du dépôt.
+
+## Entretiens de découverte
+
+Les entretiens doivent partir du dernier problème rencontré, et non d'une
+présentation des fonctionnalités. Pour chaque prospect BUSINESS, documenter :
+
+1. Combien de sites et de biens sont suivis aujourd'hui ?
+2. Où se trouve la source de vérité actuelle : tableur, logiciel, e-mails ou
+   combinaison d'outils ?
+3. Quelle décision multisite a été retardée ou prise avec des données
+   incomplètes récemment ?
+4. Combien de temps faut-il pour produire un état fiable pour un dirigeant ou
+   un propriétaire ?
+5. Quelle action opérationnelle est le plus souvent oubliée ou mal attribuée ?
+6. Quel export ou quelle intégration est indispensable pour remplacer le
+   retraitement manuel ?
+7. Quel résultat mesurable justifierait un abonnement après le pilote ?
+
+Une réponse n'est comptée comme preuve que si elle décrit un événement passé,
+un coût ou une durée. Les intentions générales (« cela pourrait m'intéresser »)
+ne valident pas le besoin.
+
+## Hypothèse de tarification
+
+Le prix ne doit pas être fixé par comparaison directe avec Rentila. Tester une
+facturation liée à la complexité opérationnelle :
+
+- un socle BUSINESS par organisation ;
+- un palier selon le nombre de sites actifs ;
+- un nombre limité d'utilisateurs inclus, puis un supplément transparent ;
+- les connecteurs ou services avancés séparés uniquement après preuve d'usage.
+
+Pendant le pilote, présenter trois niveaux sans paiement réel :
+
+| Niveau | Test à observer |
+| --- | --- |
+| Essentiel | Le cockpit et les exports suffisent-ils pour démarrer ? |
+| Équipe | La valeur de l'assignation, de l'audit et des workflows justifie-t-elle un palier ? |
+| Connecté | Les intégrations évitent-elles assez de retraitement pour être facturées séparément ? |
+
+Mesurer le niveau choisi, l'objection principale et le résultat que le
+prospect voudrait contractualiser. Ne pas utiliser un prix artificiellement bas
+pour compenser une friction produit ; sinon le test confond intérêt commercial
+et remise.
