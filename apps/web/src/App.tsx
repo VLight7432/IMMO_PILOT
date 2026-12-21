@@ -126,11 +126,12 @@ const translations: Record<Language, Record<string, string>> = {
     loading: "Chargement des données…", benchmark: "BENCHMARK ANONYMISÉ", propertyCost: "Coût immobilier au m²",
     noBenchmark: "Benchmark indisponible", benchmarkReason: "Cinq organisations comparables sont nécessaires.",
     anonymizedSample: "Échantillon anonymisé", noProperty: "Aucun bien enregistré",
-    addPropertyHint: "Les biens ajoutés via l'API apparaîtront ici.", propertyComposition: "COMPOSITION DU PARC",
+    addPropertyHint: "Les biens ajoutés via l'API apparaîtront ici.", addFirstPropertyAction: "Ajouter mon premier bien", propertyComposition: "COMPOSITION DU PARC",
     assetTypes: "Typologie des actifs", noAsset: "Aucun actif renseigné", addAssetHint: "Ajoutez un bien pour construire le portefeuille.",
     occupancyState: "ÉTAT D’OCCUPATION", availability: "Disponibilité des actifs", occupied: "Bien(s) occupé(s)",
     vacant: "Bien(s) vacant(s)", openMaintenance: "Maintenance ouverte", upcoming: "Échéance(s) proche(s)",
     login: "Connexion", createSpace: "Créer votre espace", secureSpace: "Accédez à votre espace immobilier sécurisé.",
+    signupBrand: "Type d’espace", signupBrandHome: "Propriétaire (HOME)", signupBrandBusiness: "Équipe immobilière (BUSINESS)",
     createDemo: "Créez un compte et une organisation de démonstration.", signIn: "Se connecter",
     createAccount: "Créer le compte",     alreadyAccount: "J’ai déjà un compte", askAssistant: "Question à l’assistant",
     comparators: "Comparateurs", scenario: "Simulateur", publicTagline: "Piloter le patrimoine public.", publicDescription: "Inventaire, dépenses et optimisation des bâtiments publics.",
@@ -211,12 +212,13 @@ const translations: Record<Language, Record<string, string>> = {
     loading: "Loading data…", benchmark: "ANONYMIZED BENCHMARK", propertyCost: "Real estate cost per m²",
     noBenchmark: "Benchmark unavailable", benchmarkReason: "Five comparable organizations are required.",
     anonymizedSample: "Anonymized sample", noProperty: "No property recorded",
-    addPropertyHint: "Properties added through the API will appear here.", propertyComposition: "PORTFOLIO COMPOSITION",
+    addPropertyHint: "Properties added through the API will appear here.", addFirstPropertyAction: "Add my first property", propertyComposition: "PORTFOLIO COMPOSITION",
     assetTypes: "Asset types", noAsset: "No asset recorded", addAssetHint: "Add a property to build the portfolio.",
     occupancyState: "OCCUPANCY STATUS", availability: "Asset availability", occupied: "Occupied asset(s)",
     vacant: "Vacant asset(s)", openMaintenance: "Open maintenance", upcoming: "Upcoming deadline(s)",
     login: "Sign in", createSpace: "Create your workspace", secureSpace: "Access your secure real estate workspace.",
     createDemo: "Create an account and a demo organization.", signIn: "Sign in",
+    signupBrand: "Space type", signupBrandHome: "Owner (HOME)", signupBrandBusiness: "Real-estate team (BUSINESS)",
     createAccount: "Create account", alreadyAccount: "I already have an account", askAssistant: "Ask the assistant",
     comparators: "Comparators", scenario: "Scenario planner", publicTagline: "Manage public property.", publicDescription: "Inventory, expenses and optimization of public buildings.",
     propertySection: "Properties", newProperty: "New property", map: "Map", expensesSection: "New expense",
@@ -1003,10 +1005,10 @@ export function App() {
     if (oauthError) setError(oauthError.message);
   }
 
-  async function authenticateWithPassword(email: string, password: string, mode: "login" | "register") {
+  async function authenticateWithPassword(email: string, password: string, mode: "login" | "register", signupBrand: "HOME" | "BUSINESS") {
     setError("");
     const result = mode === "register"
-      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}` } })
+      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`, data: { brand: signupBrand } } })
       : await supabase.auth.signInWithPassword({ email, password });
     if (result.error) {
       setError(result.error.message);
@@ -1694,6 +1696,7 @@ export function App() {
         ? [["brand-analysis", "€", "Budget du logement"], ["brand-loans", "⌁", "Crédits immobiliers"]]
         : [["agency", "◎", "CRM & transactions"], ["agency-mandates", "▣", "Mandats"]];
   const portfolioLabel = brand === "PUBLIC" ? "PARC IMMOBILIER PUBLIC" : brand === "BUSINESS" ? "PORTEFEUILLE IMMOBILIER" : brand === "HOME" ? "PATRIMOINE IMMOBILIER" : "AGENCE IMMOBILIÈRE";
+  const propertyCountLabel = brand === "HOME" ? (properties.length === 1 ? "bien" : "biens") : t("assets");
   const propertyTypes = Array.from(new Set(properties.map(property => property.property_type).filter(Boolean)));
   const filteredProperties = properties.filter(property => {
     const query = propertySearch.trim().toLowerCase();
@@ -1731,7 +1734,7 @@ export function App() {
   const onboardingProgress = Math.round(onboardingSteps.filter(step => step.complete).length / onboardingSteps.length * 100);
   const renderNavItem = (item: string[]) => {
     const [key, icon, label] = item;
-    return <button key={key} className={`nav-item ${section === key ? "active" : ""}`} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>
+    return <button key={key} className={`nav-item ${section === key ? "active" : ""}`} aria-label={label} title={label} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>
       <span className="nav-icon" aria-hidden="true">{icon}</span><span>{label}</span>
     </button>;
   };
@@ -1764,7 +1767,7 @@ export function App() {
 
   if (!isAuthenticated || sessionFailed) {
     return <AuthScreen language={language} mode={authMode} setMode={setAuthMode} error={error}
-      onPasswordAuth={(email, password) => void authenticateWithPassword(email, password, authMode)}
+      onPasswordAuth={(email, password, signupBrand) => void authenticateWithPassword(email, password, authMode, signupBrand)}
       onOAuth={provider => void startOAuth(provider)} />;
   }
 
@@ -1781,15 +1784,15 @@ export function App() {
         <nav>
           <div className="nav-group"><span className="nav-group-label">Pilotage</span>{coreNav.map(renderNavItem)}</div>
           <div className="nav-group"><span className="nav-group-label">Opérations</span>{operationsNav.map(renderNavItem)}</div>
-          {brand === "HOME" && <button className={`nav-item ${section === "loans" ? "active" : ""}`} aria-current={section === "loans" ? "page" : undefined} onClick={() => setSection("loans")}>⌁ &nbsp; {t("loans")}</button>}
-          {brand === "HOME" && <button className={`nav-item ${section === "leases" ? "active" : ""}`} aria-current={section === "leases" ? "page" : undefined} onClick={() => setSection("leases")}>⌂ &nbsp; {t("leases")}</button>}
-          {portalOverview && <button className={`nav-item ${section === "portal" ? "active" : ""}`} aria-current={section === "portal" ? "page" : undefined} onClick={() => setSection("portal")}>▣ &nbsp; Portail</button>}
-          {brand === "HOME" && <button className={`nav-item ${section === "comparators" ? "active" : ""}`} onClick={() => setSection("comparators")}>⇄ &nbsp; {t("comparators")}</button>}
-          {brand === "BUSINESS" && <button className={`nav-item ${section === "business-costs" ? "active" : ""}`} onClick={() => setSection("business-costs")}>◉ &nbsp; {t("businessCosts")}</button>}
-          {brand === "AGENCY" && <button className={`nav-item ${section === "agency-tasks" ? "active" : ""}`} onClick={() => setSection("agency-tasks")}>✓ &nbsp; Relances</button>}
-          {brand !== "PUBLIC" && <button className={`nav-item ${section === "scenarios" ? "active" : ""}`} onClick={() => setSection("scenarios")}>⇄ &nbsp; {t("scenario")}</button>}
-          <button className={`nav-item ${section === "subscription" ? "active" : ""}`} onClick={() => setSection("subscription")}>◈ &nbsp; {t("subscription")}</button>
-          <button className={`nav-item ${section === "settings" ? "active" : ""}`} onClick={() => setSection("settings")}>⚙ &nbsp; {t("settings")}</button>
+          {brand === "HOME" && <button className={`nav-item ${section === "loans" ? "active" : ""}`} aria-label={t("loans")} title={t("loans")} aria-current={section === "loans" ? "page" : undefined} onClick={() => setSection("loans")}>⌁ &nbsp; {t("loans")}</button>}
+          {brand === "HOME" && <button className={`nav-item ${section === "leases" ? "active" : ""}`} aria-label={t("leases")} title={t("leases")} aria-current={section === "leases" ? "page" : undefined} onClick={() => setSection("leases")}>⌂ &nbsp; {t("leases")}</button>}
+          {portalOverview && <button className={`nav-item ${section === "portal" ? "active" : ""}`} aria-label="Portail" title="Portail" aria-current={section === "portal" ? "page" : undefined} onClick={() => setSection("portal")}>▣ &nbsp; Portail</button>}
+          {brand === "HOME" && <button className={`nav-item ${section === "comparators" ? "active" : ""}`} aria-label={t("comparators")} title={t("comparators")} onClick={() => setSection("comparators")}>⇄ &nbsp; {t("comparators")}</button>}
+          {brand === "BUSINESS" && <button className={`nav-item ${section === "business-costs" ? "active" : ""}`} aria-label={t("businessCosts")} title={t("businessCosts")} onClick={() => setSection("business-costs")}>◉ &nbsp; {t("businessCosts")}</button>}
+          {brand === "AGENCY" && <button className={`nav-item ${section === "agency-tasks" ? "active" : ""}`} aria-label="Relances" title="Relances" onClick={() => setSection("agency-tasks")}>✓ &nbsp; Relances</button>}
+          {brand !== "PUBLIC" && <button className={`nav-item ${section === "scenarios" ? "active" : ""}`} aria-label={t("scenario")} title={t("scenario")} onClick={() => setSection("scenarios")}>⇄ &nbsp; {t("scenario")}</button>}
+          <button className={`nav-item ${section === "subscription" ? "active" : ""}`} aria-label={t("subscription")} title={t("subscription")} onClick={() => setSection("subscription")}>◈ &nbsp; {t("subscription")}</button>
+          <button className={`nav-item ${section === "settings" ? "active" : ""}`} aria-label={t("settings")} title={t("settings")} onClick={() => setSection("settings")}>⚙ &nbsp; {t("settings")}</button>
         </nav>
         <div className="sidebar-bottom">Socle commun · MVP 0.1</div>
       </aside>
@@ -1807,7 +1810,7 @@ export function App() {
               <h1>{t(copy[brand].taglineKey)}</h1>
               <p>{t(copy[brand].descriptionKey)}</p>
               <div className="hero-summary" aria-label="État du portefeuille">
-                <span><strong>{properties.length}</strong> {t("assets")}</span>
+                <span><strong>{properties.length}</strong> {propertyCountLabel}</span>
                 <span><i className={`status-dot ${readiness && !readiness.overall_ready ? "warning" : ""}`}></i>{readiness?.overall_ready === false ? "Action requise" : "Opérationnel"}</span>
               </div>
             </div>
@@ -1833,7 +1836,7 @@ export function App() {
 
           <div className="section-heading">
             <div><span className="eyebrow">{t("portfolioView")}</span><h2>{copy[brand].name}</h2></div>
-            <span className="period">{t("savedData")} · {t("allPeriods")} · {properties.length} {t("assets")}</span>
+            <span className="period">{t("savedData")} · {t("allPeriods")} · {properties.length} {propertyCountLabel}</span>
           </div>
 
           <div className="portfolio-toolbar">
@@ -1884,13 +1887,13 @@ export function App() {
           </div>}
 
           {section === "properties" && <section className="panel standalone-panel">
-            <div className="panel-head"><div><span className="eyebrow">{t("propertySection")}</span><h3>{t("propertySection")}</h3></div><span className="count">{filteredProperties.length}/{properties.length} {t("assets")}</span><button className="primary-button" onClick={() => setSection("new-property")}>{t("addProperty")}</button></div>
+            <div className="panel-head"><div><span className="eyebrow">{t("propertySection")}</span><h3>{t("propertySection")}</h3></div><span className="count">{filteredProperties.length}/{properties.length} {propertyCountLabel}</span><button className="primary-button" onClick={() => setSection("new-property")}>{t("addProperty")}</button></div>
             <div className="property-filters"><input placeholder="Rechercher un bien, une ville…" value={propertySearch} onChange={event => setPropertySearch(event.target.value)} /><select value={propertyTypeFilter} onChange={event => setPropertyTypeFilter(event.target.value)}><option value="all">Tous les types</option>{propertyTypes.map(type => <option key={type} value={type}>{type}</option>)}</select><select value={propertyStatusFilter} onChange={event => setPropertyStatusFilter(event.target.value)}><option value="all">Tous les statuts</option><option value="occupied">Occupé</option><option value="vacant">Vacant</option><option value="archived">Archivé</option></select></div>
             <div className="asset-grid">{filteredProperties.map(p => <article className="asset-card" key={p.id}><img className="asset-photo" src={assetUrl(p.property_type.toLowerCase().includes("logement") ? "offer-home.jpg" : brand === "PUBLIC" ? "offer-public.jpg" : "offer-business.jpg")} alt="" loading="lazy" /><div className="asset-card-top"><div className="property-icon">⌂</div><span className={`status-badge ${p.status.toLowerCase() === "vacant" ? "vacant" : p.status.toLowerCase() === "archived" ? "archived" : ""}`}>{p.status}</span></div><h4>{p.name}</h4><p>{p.property_type} · {[p.address, p.city].filter(Boolean).join(", ") || "Adresse non renseignée"}</p><div className="asset-card-meta"><span><strong>{p.surface_m2.toLocaleString("fr-FR")}</strong> m²</span><span>{p.estimated_value ? money.format(p.estimated_value) : "Valeur non renseignée"}</span></div><div className="asset-card-actions"><button className="secondary-button" type="button" onClick={() => openPropertyEditor(p)}>Modifier</button><button className="secondary-button" type="button" onClick={() => { setMapPropertyId(p.id); setSection("map"); }}>Carte</button><button className="secondary-button" type="button" onClick={() => setSection("expenses")}>Dépenses</button></div></article>)}</div>
           </section>}
 
           {section === "map" && <section className="panel standalone-panel">
-            <div className="panel-head"><div><span className="eyebrow">{t("map")}</span><h3>{t("map")}</h3></div><span className="count">{properties.length} {t("assets")}</span></div>
+            <div className="panel-head"><div><span className="eyebrow">{t("map")}</span><h3>{t("map")}</h3></div><span className="count">{properties.length} {propertyCountLabel}</span></div>
             <p className="analysis-note">Les adresses restent dans votre navigateur. L’ouverture d’une carte externe n’est effectuée qu’après votre action. Cartographie : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>.</p>
             <div className="property-list">{properties.map(property => <div className={`property-row ${mapPropertyId === property.id ? "selected-row" : ""}`} key={property.id}><div className="property-icon">⌖</div><div className="property-info"><strong>{property.name}</strong><span>{[property.address, property.city, property.country].filter(Boolean).join(", ") || "Adresse non renseignée"}</span></div><button className="secondary-button" type="button" onClick={() => openPropertyEditor(property)}>Modifier</button><button className="secondary-button" type="button" disabled={!property.address && !property.city} onClick={() => window.open(`https://www.openstreetmap.org/search?query=${encodeURIComponent([property.address, property.city, property.country].filter(Boolean).join(", "))}`, "_blank", "noopener,noreferrer")}>Ouvrir la carte</button></div>)}</div>
           </section>}
@@ -2248,9 +2251,9 @@ export function App() {
 
           {section === "dashboard" && <><section className="daily-cockpit"><div className="cockpit-head"><div><span className="eyebrow">{copy[brand].name}</span><h3>Votre cockpit quotidien</h3><p>Les prochaines actions utiles pour garder votre patrimoine et votre activité sous contrôle.</p></div><strong>{onboardingProgress}% prêt</strong></div>{readiness && <div className={`readiness-banner ${readiness.overall_ready ? "ready" : "warning"}`}><strong>{readiness.overall_ready ? "Socle opérationnel prêt" : "Configuration à finaliser"}</strong><span>{Object.values(readiness.checks).filter(check => check.ready).length}/{Object.keys(readiness.checks).length} contrôles satisfaits</span><button onClick={() => setSection("settings")}>Voir les contrôles</button></div>}<div className="cockpit-grid"><div className="cockpit-actions">{guidedActions.length === 0 ? <div className="empty"><strong>Tout est sous contrôle</strong><span>Aucune action prioritaire détectée sur votre périmètre.</span></div> : guidedActions.map(action => <button className={`cockpit-action ${action.priority}`} key={`${action.section}-${action.title}`} onClick={() => setSection(action.section)}><span className="cockpit-action-icon">{action.priority === "high" ? "!" : "→"}</span><span><strong>{action.title}</strong><small>{action.detail}</small></span></button>)}</div><div className="cockpit-onboarding"><div className="progress-track"><span style={{ width: `${onboardingProgress}%` }}></span></div>{onboardingSteps.map(step => <button className={`onboarding-step ${step.complete ? "complete" : ""}`} key={step.label} onClick={() => setSection(step.section)}><span>{step.complete ? "✓" : "○"}</span>{step.label}</button>)}</div></div></section><div className="two-col">
             <section className="panel">
-              <div className="panel-head"><div><span className="eyebrow">{t("propertySection")}</span><h3>{t("recentProperties")}</h3></div><span className="count">{properties.length} {t("assets")}</span></div>
+              <div className="panel-head"><div><span className="eyebrow">{t("propertySection")}</span><h3>{t("recentProperties")}</h3></div><span className="count">{properties.length} {propertyCountLabel}</span></div>
               {properties.length === 0 ? (
-                <div className="empty"><div className="empty-icon">⌂</div><strong>{t("noRecordedProperty")}</strong><span>{t("apiPropertiesHint")}</span></div>
+                <div className="empty"><div className="empty-icon">⌂</div><strong>{t("noRecordedProperty")}</strong><span>{brand === "HOME" ? "Commencez par renseigner votre logement principal." : t("apiPropertiesHint")}</span><button className="primary-button" type="button" onClick={() => setSection("new-property")}>{t("addFirstPropertyAction")}</button></div>
               ) : (
                 <div className="property-list">{properties.slice(0, 6).map(p =>
                   <div className="property-row" key={p.id}>
@@ -2326,15 +2329,16 @@ function AuthScreen({
   mode: "login" | "register";
   setMode: (mode: "login" | "register") => void;
   error: string;
-  onPasswordAuth: (email: string, password: string) => void;
+  onPasswordAuth: (email: string, password: string, signupBrand: "HOME" | "BUSINESS") => void;
   onOAuth: (provider: "google" | "azure") => void;
 }) {
   const t = (key: string) => translations[language][key] || translations.en[key] || key;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [signupBrand, setSignupBrand] = useState<"HOME" | "BUSINESS">("HOME");
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onPasswordAuth(email, password);
+    onPasswordAuth(email, password, signupBrand);
   };
   return <main className="landing-shell">
     <nav className="landing-nav">
@@ -2354,6 +2358,7 @@ function AuthScreen({
           <form className="auth-form" onSubmit={submit}>
             <input required type="email" placeholder="Email" value={email} onChange={event => setEmail(event.target.value)} />
             <input required type="password" minLength={8} placeholder="Mot de passe (8 caractères minimum)" value={password} onChange={event => setPassword(event.target.value)} />
+            {mode === "register" && <label className="auth-brand-field">{t("signupBrand")}<select value={signupBrand} onChange={event => setSignupBrand(event.target.value as "HOME" | "BUSINESS")}><option value="HOME">{t("signupBrandHome")}</option><option value="BUSINESS">{t("signupBrandBusiness")}</option></select></label>}
             <button className="primary-button landing-cta" type="submit">{mode === "register" ? t("createSpace") : t("signIn")} <span>→</span></button>
           </form>
           <div className="landing-auth-providers">

@@ -142,12 +142,19 @@ def test_supabase_email_confirmation_is_required(
         "email": "confirmed@example.invalid",
         "email_confirmed_at": "2026-12-15T14:00:00Z",
         "confirmed_at": "2026-12-15T14:00:00Z",
+        "user_metadata": {"brand": "HOME"},
     })
     response = client.get(
         "/api/v1/auth/me",
         headers={"Authorization": "Bearer confirmed-token"},
     )
     assert response.status_code == 200
+    organizations = client.get(
+        "/api/v1/organizations",
+        headers={"Authorization": "Bearer confirmed-token"},
+    )
+    assert organizations.status_code == 200
+    assert organizations.json()[0]["brand"] == "HOME"
 
 
 def test_verified_supabase_identity_migrates_legacy_auth0_link(

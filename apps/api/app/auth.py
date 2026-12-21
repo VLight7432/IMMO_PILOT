@@ -230,7 +230,10 @@ def _sync_external_user(
     db.commit()
     db.refresh(user)
     if not db.query(Membership).filter(Membership.user_id == user.id).first():
-        organization = Organization(name=f"Espace de {user.full_name or user.email}", brand="BUSINESS")
+        metadata = remote.get("user_metadata") or {}
+        requested_brand = str(metadata.get("brand") or "BUSINESS").upper()
+        brand = requested_brand if requested_brand in {"HOME", "BUSINESS"} else "BUSINESS"
+        organization = Organization(name=f"Espace de {user.full_name or user.email}", brand=brand)
         db.add(organization)
         db.flush()
         db.add(Membership(user_id=user.id, organization_id=organization.id, role="administrateur"))
