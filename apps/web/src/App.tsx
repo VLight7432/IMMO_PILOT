@@ -4,8 +4,9 @@ import type { FormEvent } from "react";
 import { API_BASE_URL, apiFetch, bearerHeaders } from "./api/client";
 import ErrorBoundary from "./ErrorBoundary";
 import { supabase, supabaseAuthConfigured } from "./lib/supabase";
+import Navigation, { getActiveNavigationLabel, getNavigationGroups } from "./app/Navigation";
+import type { Brand } from "./app/Navigation";
 
-type Brand = "PUBLIC" | "BUSINESS" | "HOME" | "AGENCY";
 type Summary = {
   property_count: number;
   total_surface_m2: number;
@@ -1688,13 +1689,6 @@ export function App() {
     style: "currency", currency, maximumFractionDigits: 0
   }), [currency, locale]);
   const formatDate = (value: string | null) => value ? new Intl.DateTimeFormat(locale).format(new Date(`${value}T00:00:00`)) : "—";
-  const brandNav = brand === "PUBLIC"
-    ? [["brand-analysis", "▥", "Énergie & occupation"], ["brand-reports", "▤", "Rapports institutionnels"]]
-    : brand === "BUSINESS"
-      ? [["brand-analysis", "⇄", "Comparaison multisites"], ["brand-maintenance", "⚒", "Maintenance"]]
-      : brand === "HOME"
-        ? [["brand-analysis", "€", "Budget du logement"], ["brand-loans", "⌁", "Crédits immobiliers"]]
-        : [["agency", "◎", "CRM & transactions"], ["agency-mandates", "▣", "Mandats"]];
   const portfolioLabel = brand === "PUBLIC" ? "PARC IMMOBILIER PUBLIC" : brand === "BUSINESS" ? "PORTEFEUILLE IMMOBILIER" : brand === "HOME" ? "PATRIMOINE IMMOBILIER" : "AGENCE IMMOBILIÈRE";
   const propertyCountLabel = brand === "HOME" ? (properties.length === 1 ? "bien" : "biens") : t("assets");
   const propertyTypes = Array.from(new Set(properties.map(property => property.property_type).filter(Boolean)));
@@ -1732,30 +1726,8 @@ export function App() {
     { label: brand === "AGENCY" ? "Premier contact créé" : "Premier contrat ajouté", complete: brand === "AGENCY" ? agencyContacts.length > 0 : contracts.length > 0, section: brand === "AGENCY" ? "agency" : "contracts" },
   ], [agencyContacts.length, brand, contracts.length, organizationId, properties.length, sites.length, summary?.expense_count]);
   const onboardingProgress = Math.round(onboardingSteps.filter(step => step.complete).length / onboardingSteps.length * 100);
-  const renderNavItem = (item: string[]) => {
-    const [key, icon, label] = item;
-    return <button key={key} className={`nav-item ${section === key ? "active" : ""}`} aria-label={label} title={label} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>
-      <span className="nav-icon" aria-hidden="true">{icon}</span><span>{label}</span>
-    </button>;
-  };
-  const coreNav = [
-    ["dashboard", "◫", t("dashboard")], ["properties", "⌂", t("properties")],
-    ["expenses", "▤", t("expenses")], ["contracts", "▧", t("contracts")],
-    ["sites", "▦", t("sites")], ["members", "♙", t("members")], ["documents", "▤", t("documents")],
-  ];
-  const operationsNav = [
-    ["maintenance", "⚒", t("maintenance")], ["interactions", "↔", "Interactions"], ["recommendations", "✧", t("recommendations")],
-    ["alerts", "!", t("alerts")], ...brandNav,
-    ...(brand === "HOME" ? [["loans", "⌁", t("loans")], ["leases", "⌂", t("leases")], ["comparators", "⇄", t("comparators")]] : []),
-    ...(portalOverview ? [["portal", "▣", "Portail"]] : []),
-    ...(brand === "BUSINESS" ? [["business-costs", "◉", t("businessCosts")]] : []),
-    ...(brand === "AGENCY" ? [["agency-tasks", "✓", "Relances"]] : []),
-    ...(brand !== "PUBLIC" ? [["scenarios", "⇄", t("scenario")]] : []),
-    ["exports", "⇩", t("exports")], ["subscription", "◈", t("subscription")], ["settings", "⚙", t("settings")],
-  ];
-  const activeSectionLabel = [...coreNav, ...operationsNav].find(([key]) => key === section)?.[2]
-    || ({ dashboard: t("overview"), settings: t("settings"), subscription: t("subscription"), portal: "Portail", "agency-tasks": "Relances", loans: t("loans"), leases: t("leases"), comparators: t("comparators"), "business-costs": t("businessCosts"), scenarios: t("scenario") } as Record<string, string>)[section]
-    || t("overview");
+  const navigationGroups = getNavigationGroups(brand, Boolean(portalOverview), t);
+  const activeSectionLabel = getActiveNavigationLabel(navigationGroups, section, t);
   const requestCategoryLabels: Record<ServiceRequestCategory, string> = {
     maintenance: t("requestCategoryMaintenance"),
     plumbing: t("requestCategoryPlumbing"),
@@ -1783,16 +1755,7 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-mark">IP</div>
-        <div className="side-title">IMMO-PILOT</div>
-        <div className="side-caption">REAL ESTATE INTELLIGENCE</div>
-        <nav>
-          <div className="nav-group"><span className="nav-group-label">Pilotage</span>{coreNav.map(renderNavItem)}</div>
-          <div className="nav-group"><span className="nav-group-label">Opérations</span>{operationsNav.map(renderNavItem)}</div>
-        </nav>
-        <div className="sidebar-bottom">Socle commun · MVP 0.1</div>
-      </aside>
+      <Navigation brand={brand} section={section} portalOverview={Boolean(portalOverview)} t={t} onNavigate={setSection} />
 
       <main className="main">
         <header className="topbar">
@@ -2206,7 +2169,7 @@ export function App() {
           {section === "alerts" && <section className="panel standalone-panel"><div className="panel-head"><div><span className="eyebrow">{t("alerts")}</span><h3>{t("alertsSection")}</h3></div><span className="count">{alerts.length} alerte(s)</span></div>{alerts.length === 0 ? <div className="empty"><strong>Aucune alerte</strong><span>Les échéances à venir apparaîtront ici.</span></div> : <div className="recommendation-list">{alerts.map((alert, index) => <div className={`recommendation alert-${alert.severity}`} key={`${alert.kind}-${index}`}><strong>{alert.title}</strong><p>{alert.message}</p><small>Échéance : {alert.due_date || "non renseignée"}</small></div>)}</div>}</section>}
 
           {section === "analysis" && <section className="panel standalone-panel"><div className="panel-head"><div><span className="eyebrow">{t("analysis")}</span><h3>{t("financialAnalysis")}</h3></div></div><div className="analysis-grid"><Metric label={t("monthlyAverage")} value={summary ? money.format(summary.monthly_average) : "—"} note={t("currentPeriod")} icon="€" /><Metric label={t("analyzedExpenses")} value={summary?.expense_count ?? "—"} note={t("recordedLines")} icon="▤" /><Metric label={t("otherCurrencies")} value={summary?.excluded_currency_count ?? "—"} note={t("excluded")} icon="!" /></div><div className="forecast-panel"><div><strong>{t("forecast")}</strong><span>{expenseForecast?.method || t("calculationInProgress")}</span></div><div className="forecast-list">{expenseForecast?.points.map(point => <div className="forecast-row" key={point.month}><span>{new Intl.DateTimeFormat(language === "fr" ? "fr-FR" : "en-US", { month: "long", year: "numeric" }).format(new Date(`${point.month}-02`))}</span><strong>{money.format(point.amount)}</strong></div>)}</div></div><p className="analysis-note">{t("currencyDisclaimer")} {t("forecastDisclaimer")}</p></section>}
-          {section.startsWith("brand-") && <section className="panel standalone-panel"><div className="panel-head"><div><span className="eyebrow">{copy[brand].name}</span><h3>{brandNav.find(([key]) => key === section)?.[2]}</h3></div></div><div className="analysis-grid"><Metric label="Dépenses totales" value={summary ? money.format(summary.total_expenses) : "—"} note="Données de l'organisation" icon="€" /><Metric label="Surface suivie" value={summary ? `${summary.total_surface_m2.toLocaleString("fr-FR")} m²` : "—"} note="Patrimoine actif" icon="▦" /><Metric label="Éléments suivis" value={summary?.property_count ?? "—"} note="Biens rattachés" icon="⌂" />{brand !== "HOME" && <Metric label="Énergie suivie" value={energySummary.length} note="Types d'énergie" icon="⚡" />}{brand === "BUSINESS" && <Metric label="Maintenance ouverte" value={maintenance.filter(item => item.status !== "completed").length} note={`${maintenance.length} intervention(s)`} icon="⚒" />}</div>{section === "brand-reports" && executiveReport && <div className="analysis-grid report-grid"><Metric label="Occupation" value={`${executiveReport.occupancy_rate}%`} note="Taux d'occupation" icon="●" /><Metric label="Coût énergie" value={money.format(executiveReport.energy_cost)} note="Énergie consolidée" icon="⚡" /><Metric label="Recommandations" value={executiveReport.pending_recommendation_count} note="À traiter" icon="✧" /><Metric label="Économies potentielles" value={money.format(executiveReport.potential_savings)} note="Recommandations actives" icon="↗" /></div>}{brand !== "HOME" && <div className="property-list energy-list"><div className="panel-head"><div><span className="eyebrow">PERFORMANCE ÉNERGÉTIQUE</span><h3>Consommation par source</h3></div></div>{energySummary.length === 0 ? <div className="empty"><strong>Aucune donnée énergétique</strong><span>Ajoutez des relevés pour suivre la consommation et les coûts.</span></div> : energySummary.map(item => <div className="property-row" key={`${item.energy_type}-${item.unit}`}><div className="property-icon">⚡</div><div className="property-info"><strong>{item.energy_type}</strong><span>{item.total_consumption.toLocaleString("fr-FR")} {item.unit}</span></div><div className="property-area">{money.format(item.total_cost)}</div></div>)}</div>}{brand === "BUSINESS" && <div className="property-list"><div className="panel-head"><div><span className="eyebrow">MULTISITE</span><h3>Comparaison des sites</h3></div></div>{siteDashboard.length === 0 ? <div className="empty"><strong>Aucun site comparable</strong><span>Ajoutez des sites et des biens pour consolider les indicateurs.</span></div> : siteDashboard.map(site => <div className="property-row" key={site.site_id ?? "unassigned"}><div className="property-icon">▦</div><div className="property-info"><strong>{site.site_name}</strong><span>{site.property_count} bien(s) · {site.total_surface_m2.toLocaleString("fr-FR")} m² · {site.total_occupants} occupant(s)</span></div><div className="property-area">{money.format(site.total_expenses)} · {money.format(site.cost_per_m2)}/m² · {money.format(site.cost_per_occupant)}/occupant</div></div>)}</div>}</section>}
+          {section.startsWith("brand-") && <section className="panel standalone-panel"><div className="panel-head"><div><span className="eyebrow">{copy[brand].name}</span><h3>{navigationGroups.flat().find(([key]) => key === section)?.[2]}</h3></div></div><div className="analysis-grid"><Metric label="Dépenses totales" value={summary ? money.format(summary.total_expenses) : "—"} note="Données de l'organisation" icon="€" /><Metric label="Surface suivie" value={summary ? `${summary.total_surface_m2.toLocaleString("fr-FR")} m²` : "—"} note="Patrimoine actif" icon="▦" /><Metric label="Éléments suivis" value={summary?.property_count ?? "—"} note="Biens rattachés" icon="⌂" />{brand !== "HOME" && <Metric label="Énergie suivie" value={energySummary.length} note="Types d'énergie" icon="⚡" />}{brand === "BUSINESS" && <Metric label="Maintenance ouverte" value={maintenance.filter(item => item.status !== "completed").length} note={`${maintenance.length} intervention(s)`} icon="⚒" />}</div>{section === "brand-reports" && executiveReport && <div className="analysis-grid report-grid"><Metric label="Occupation" value={`${executiveReport.occupancy_rate}%`} note="Taux d'occupation" icon="●" /><Metric label="Coût énergie" value={money.format(executiveReport.energy_cost)} note="Énergie consolidée" icon="⚡" /><Metric label="Recommandations" value={executiveReport.pending_recommendation_count} note="À traiter" icon="✧" /><Metric label="Économies potentielles" value={money.format(executiveReport.potential_savings)} note="Recommandations actives" icon="↗" /></div>}{brand !== "HOME" && <div className="property-list energy-list"><div className="panel-head"><div><span className="eyebrow">PERFORMANCE ÉNERGÉTIQUE</span><h3>Consommation par source</h3></div></div>{energySummary.length === 0 ? <div className="empty"><strong>Aucune donnée énergétique</strong><span>Ajoutez des relevés pour suivre la consommation et les coûts.</span></div> : energySummary.map(item => <div className="property-row" key={`${item.energy_type}-${item.unit}`}><div className="property-icon">⚡</div><div className="property-info"><strong>{item.energy_type}</strong><span>{item.total_consumption.toLocaleString("fr-FR")} {item.unit}</span></div><div className="property-area">{money.format(item.total_cost)}</div></div>)}</div>}{brand === "BUSINESS" && <div className="property-list"><div className="panel-head"><div><span className="eyebrow">MULTISITE</span><h3>Comparaison des sites</h3></div></div>{siteDashboard.length === 0 ? <div className="empty"><strong>Aucun site comparable</strong><span>Ajoutez des sites et des biens pour consolider les indicateurs.</span></div> : siteDashboard.map(site => <div className="property-row" key={site.site_id ?? "unassigned"}><div className="property-icon">▦</div><div className="property-info"><strong>{site.site_name}</strong><span>{site.property_count} bien(s) · {site.total_surface_m2.toLocaleString("fr-FR")} m² · {site.total_occupants} occupant(s)</span></div><div className="property-area">{money.format(site.total_expenses)} · {money.format(site.cost_per_m2)}/m² · {money.format(site.cost_per_occupant)}/occupant</div></div>)}</div>}</section>}
 
           {section === "exports" && <section className="panel standalone-panel"><div className="panel-head"><div><span className="eyebrow">{t("exports")}</span><h3>{t("exportSection")}</h3></div></div><div className="export-grid">{(["properties", "expenses"] as const).map(resource => <div className="export-card" key={resource}><strong>{resource === "properties" ? t("exportProperties") : t("exportExpenses")}</strong><div><button className="primary-button" onClick={() => downloadExport(resource, "csv")}>CSV</button><button className="secondary-button" onClick={() => downloadExport(resource, "xlsx")}>XLSX</button><button className="secondary-button" onClick={() => downloadExport(resource, "pdf")}>PDF</button></div></div>)}</div></section>}
 
