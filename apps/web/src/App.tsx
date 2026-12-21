@@ -1745,7 +1745,13 @@ export function App() {
   ];
   const operationsNav = [
     ["maintenance", "⚒", t("maintenance")], ["interactions", "↔", "Interactions"], ["recommendations", "✧", t("recommendations")],
-    ["alerts", "!", t("alerts")], ...brandNav, ["exports", "⇩", t("exports")],
+    ["alerts", "!", t("alerts")], ...brandNav,
+    ...(brand === "HOME" ? [["loans", "⌁", t("loans")], ["leases", "⌂", t("leases")], ["comparators", "⇄", t("comparators")]] : []),
+    ...(portalOverview ? [["portal", "▣", "Portail"]] : []),
+    ...(brand === "BUSINESS" ? [["business-costs", "◉", t("businessCosts")]] : []),
+    ...(brand === "AGENCY" ? [["agency-tasks", "✓", "Relances"]] : []),
+    ...(brand !== "PUBLIC" ? [["scenarios", "⇄", t("scenario")]] : []),
+    ["exports", "⇩", t("exports")], ["subscription", "◈", t("subscription")], ["settings", "⚙", t("settings")],
   ];
   const activeSectionLabel = [...coreNav, ...operationsNav].find(([key]) => key === section)?.[2]
     || ({ dashboard: t("overview"), settings: t("settings"), subscription: t("subscription"), portal: "Portail", "agency-tasks": "Relances", loans: t("loans"), leases: t("leases"), comparators: t("comparators"), "business-costs": t("businessCosts"), scenarios: t("scenario") } as Record<string, string>)[section]
@@ -1784,15 +1790,6 @@ export function App() {
         <nav>
           <div className="nav-group"><span className="nav-group-label">Pilotage</span>{coreNav.map(renderNavItem)}</div>
           <div className="nav-group"><span className="nav-group-label">Opérations</span>{operationsNav.map(renderNavItem)}</div>
-          {brand === "HOME" && <button className={`nav-item ${section === "loans" ? "active" : ""}`} aria-label={t("loans")} title={t("loans")} aria-current={section === "loans" ? "page" : undefined} onClick={() => setSection("loans")}>⌁ &nbsp; {t("loans")}</button>}
-          {brand === "HOME" && <button className={`nav-item ${section === "leases" ? "active" : ""}`} aria-label={t("leases")} title={t("leases")} aria-current={section === "leases" ? "page" : undefined} onClick={() => setSection("leases")}>⌂ &nbsp; {t("leases")}</button>}
-          {portalOverview && <button className={`nav-item ${section === "portal" ? "active" : ""}`} aria-label="Portail" title="Portail" aria-current={section === "portal" ? "page" : undefined} onClick={() => setSection("portal")}>▣ &nbsp; Portail</button>}
-          {brand === "HOME" && <button className={`nav-item ${section === "comparators" ? "active" : ""}`} aria-label={t("comparators")} title={t("comparators")} onClick={() => setSection("comparators")}>⇄ &nbsp; {t("comparators")}</button>}
-          {brand === "BUSINESS" && <button className={`nav-item ${section === "business-costs" ? "active" : ""}`} aria-label={t("businessCosts")} title={t("businessCosts")} onClick={() => setSection("business-costs")}>◉ &nbsp; {t("businessCosts")}</button>}
-          {brand === "AGENCY" && <button className={`nav-item ${section === "agency-tasks" ? "active" : ""}`} aria-label="Relances" title="Relances" onClick={() => setSection("agency-tasks")}>✓ &nbsp; Relances</button>}
-          {brand !== "PUBLIC" && <button className={`nav-item ${section === "scenarios" ? "active" : ""}`} aria-label={t("scenario")} title={t("scenario")} onClick={() => setSection("scenarios")}>⇄ &nbsp; {t("scenario")}</button>}
-          <button className={`nav-item ${section === "subscription" ? "active" : ""}`} aria-label={t("subscription")} title={t("subscription")} onClick={() => setSection("subscription")}>◈ &nbsp; {t("subscription")}</button>
-          <button className={`nav-item ${section === "settings" ? "active" : ""}`} aria-label={t("settings")} title={t("settings")} onClick={() => setSection("settings")}>⚙ &nbsp; {t("settings")}</button>
         </nav>
         <div className="sidebar-bottom">Socle commun · MVP 0.1</div>
       </aside>
