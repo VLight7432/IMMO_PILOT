@@ -978,7 +978,7 @@ def test_crud_and_operational_modules(client: TestClient):
 
     contract = client.post("/api/v1/contracts", headers=headers, json={
         "property_id": property_id, "contract_type": "maintenance",
-        "reference": "CTR-1", "end_date": "2026-12-20", "amount": 100,
+        "reference": "CTR-1", "end_date": "2027-12-20", "amount": 100,
     })
     assert contract.status_code == 201
     assert client.get("/api/v1/contracts/upcoming?days=730", headers=headers).status_code == 200
