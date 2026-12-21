@@ -64,3 +64,74 @@ Le positionnement est confirmé si 3 à 5 utilisateurs pilotes identifient la
 consolidation multisite ou les opérations d'équipe comme bénéfice principal,
 réalisent un parcours complet sans tableur parallèle et reviennent utiliser le
 cockpit pour une décision réelle sur données anonymisées.
+
+## Cible prioritaire et promesse
+
+### ICP de la première vague
+
+La cible initiale est une petite agence, une foncière familiale ou un
+propriétaire professionnel qui :
+
+- pilote au moins 2 sites et 10 à 200 biens ;
+- travaille encore avec plusieurs tableurs, boîtes mail ou outils spécialisés ;
+- doit répartir les responsabilités entre 2 à 15 personnes ;
+- cherche d'abord à réduire les angles morts opérationnels, pas à remplacer
+  immédiatement sa comptabilité.
+
+Les propriétaires mono-site et les grandes organisations disposant déjà d'un
+ERP ne sont pas la cible de validation initiale. Ils peuvent être adressés
+plus tard avec une offre HOME simplifiée ou des intégrations dédiées.
+
+### Promesse testable
+
+> En une vue, une équipe immobilière sait quel site coûte le plus, quelle
+> action est en retard, qui en est responsable et quelle décision est
+> justifiée par les données.
+
+Cette promesse doit être démontrée par un parcours de 20 minutes : importer un
+portefeuille synthétique, comparer deux sites, ouvrir une alerte, assigner une
+action et exporter la décision. Toute fonction qui ne contribue pas à ce
+parcours reste secondaire dans l'interface pilote.
+
+## Packaging de validation
+
+| Offre de validation | Utilisateur | Valeur à démontrer | Hors périmètre initial |
+| --- | --- | --- | --- |
+| BUSINESS multisite | Responsable ou équipe de gestion | Consolidation, responsabilités, coûts, alertes et exports | Fiscalité exhaustive, ERP, IA autonome |
+| AGENCY extension | Agence déjà validée sur BUSINESS | CRM, mandats, tâches commerciales liées aux biens | Prospection omnicanale complète |
+| HOME | Propriétaire mono-site | Simplicité, suivi des dépenses et documents | Priorité commerciale de la première vague |
+
+Le pilote ne doit exposer qu'une offre principale et une extension clairement
+marquée. Les modules incomplets ou non connectés à une action doivent être
+masqués ou signalés comme expérimentaux.
+
+## Scorecard de décision commerciale
+
+Attribuer à chaque session une note de 0 à 2 sur chaque dimension :
+
+| Dimension | 0 | 1 | 2 |
+| --- | --- | --- | --- |
+| Activation | abandon avant le premier bien | parcours terminé avec aide | premier portefeuille sans aide |
+| Consolidation | aucune comparaison | comparaison partielle | décision multisite exportée |
+| Opérations | tâche non suivie | tâche créée | tâche assignée et clôturée |
+| Confiance | recommandation incomprise | justification consultée | décision expliquée et acceptée |
+| Retour | aucun retour | retour ponctuel | réutilisation sous 7 jours |
+
+Le go produit exige une moyenne d'au moins 7/10 sur trois sessions
+professionnelles distinctes, sans incident d'isolation ni perte de données.
+Cette note complète les seuils techniques du runbook ; elle ne les remplace
+pas.
+
+## Séquence de validation sur 30 jours
+
+1. **Semaine 1 — promesse** : masquer les modules hors parcours, préparer deux
+   organisations synthétiques et mesurer l'activation.
+2. **Semaine 2 — usage** : faire exécuter le parcours à 3 utilisateurs,
+   relever les blocages et comparer les décisions prises avec et sans cockpit.
+3. **Semaine 3 — rétention** : rejouer une décision réelle anonymisée, mesurer
+   le retour à 7 jours et les exports réutilisés.
+4. **Semaine 4 — décision** : choisir BUSINESS multisite comme offre confirmée,
+   corriger les deux irritants majeurs et décider si AGENCY entre en P1.
+
+La sortie de la séquence est un choix de segment et de promesse, pas une
+validation générale de toutes les fonctionnalités du dépôt.

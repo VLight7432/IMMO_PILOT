@@ -61,12 +61,16 @@ obligatoires sont verts. Sinon, il signe `NO-GO`, consigne les écarts et fixe u
 nouvelle date de revue. Le passage à Stripe Live ou aux données réelles est une
 décision séparée, après le pilote sandbox.
 
-## État des preuves au 16 décembre 2026
+## État des preuves au 21 décembre 2026
 
 - Smoke navigateur Chromium : validé (`1 passed`) sur le rendu de l’application.
 - Test de charge synthétique : validé, 1 200 requêtes à 20 requêtes/seconde,
   0 erreur, p95 de 8,84 ms sur l’API locale.
-- Parcours navigateur Auth0 authentifié, expiration, logout et isolation :
-  encore à exécuter avec des comptes Auth0 de test dédiés.
-- Restauration complète Supabase/PostgreSQL et Storage : encore à exécuter
-  dans un projet isolé.
+- Suite API : validée, 57 tests réussis.
+- Parcours navigateur Supabase authentifié : validé avec un compte dédié et un
+  projet Supabase isolé.
+- Projet isolé `immo-pilot-restore-qa` : schéma appliqué, 47 tables publiques,
+  RLS vérifié et bucket privé `documents-test` créé.
+- Restauration complète Supabase/PostgreSQL et Storage : non exécutée, faute de
+  dump de sauvegarde fourni ; ce point reste bloquant avant un GO de
+  restauration.
