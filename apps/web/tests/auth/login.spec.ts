@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import dotenv from "dotenv";
+
+dotenv.config({ path: ".env.e2e" });
 
 test("dedicated account can sign in", async ({ page }) => {
   const email = process.env.E2E_TEST_EMAIL;
