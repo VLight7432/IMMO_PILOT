@@ -134,6 +134,7 @@ const translations: Record<Language, Record<string, string>> = {
     login: "Connexion", createSpace: "Créer votre espace", secureSpace: "Accédez à votre espace immobilier sécurisé.",
     signupBrand: "Type d’espace", signupBrandHome: "Propriétaire (HOME)", signupBrandBusiness: "Équipe immobilière (BUSINESS)",
     invalidCredentials: "Identifiants invalides ou compte non confirmé pour cet environnement.",
+    emailNotConfirmed: "Confirmez l’adresse e-mail du compte QA avant de vous connecter.",
     createDemo: "Créez un compte et une organisation de démonstration.", signIn: "Se connecter",
     createAccount: "Créer le compte",     alreadyAccount: "J’ai déjà un compte", askAssistant: "Question à l’assistant",
     comparators: "Comparateurs", scenario: "Simulateur", publicTagline: "Piloter le patrimoine public.", publicDescription: "Inventaire, dépenses et optimisation des bâtiments publics.",
@@ -222,6 +223,7 @@ const translations: Record<Language, Record<string, string>> = {
     createDemo: "Create an account and a demo organization.", signIn: "Sign in",
     signupBrand: "Space type", signupBrandHome: "Owner (HOME)", signupBrandBusiness: "Real-estate team (BUSINESS)",
     invalidCredentials: "Invalid credentials or account not confirmed for this environment.",
+    emailNotConfirmed: "Confirm the QA account email address before signing in.",
     createAccount: "Create account", alreadyAccount: "I already have an account", askAssistant: "Ask the assistant",
     comparators: "Comparators", scenario: "Scenario planner", publicTagline: "Manage public property.", publicDescription: "Inventory, expenses and optimization of public buildings.",
     propertySection: "Properties", newProperty: "New property", map: "Map", expensesSection: "New expense",
@@ -1014,7 +1016,12 @@ export function App() {
       ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}`, data: { brand: signupBrand } } })
       : await supabase.auth.signInWithPassword({ email, password });
     if (result.error) {
-      setError(result.error.message.toLowerCase().includes("invalid login credentials") ? t("invalidCredentials") : result.error.message);
+      const authError = result.error.message.toLowerCase();
+      setError(authError.includes("email not confirmed")
+        ? t("emailNotConfirmed")
+        : authError.includes("invalid login credentials")
+          ? t("invalidCredentials")
+          : result.error.message);
       return;
     }
     if (mode === "register" && !result.data.session) {
