@@ -17,10 +17,8 @@ if settings.supabase_db_password and database_url.startswith(("postgresql://", "
             database_url += f"/{path}"
 if database_url.startswith("postgresql://"):
     database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-if ".pooler.supabase.com" in database_url and ":5432/" in database_url:
-    database_url = database_url.replace(":5432/", ":6543/", 1)
 connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-if not database_url.startswith("sqlite") and ".pooler.supabase.com" in database_url:
+if not database_url.startswith("sqlite") and ".pooler.supabase.com" in database_url and ":6543/" in database_url:
     connect_args["prepare_threshold"] = None
 engine_options = {
     "connect_args": connect_args,
