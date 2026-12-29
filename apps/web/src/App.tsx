@@ -150,7 +150,7 @@ const translations: Record<Language, Record<string, string>> = {
     deactivate: "Désactiver", complete: "Terminer", analyze: "Analyser",
     sessionLoading: "Chargement de la session…", sessionError: "Impossible de récupérer la session.",
     organizationLoadError: "Impossible de charger l’organisation.", noOrganization: "Aucune organisation associée au compte.",
-    dataLoadError: "Impossible de charger les données.", assistantUnavailable: "Assistant indisponible",
+    dataLoadError: "Impossible de charger les données.", retry: "Réessayer", assistantUnavailable: "Assistant indisponible",
     exportUnavailable: "Export indisponible.", personalExportError: "Export des données personnelles impossible",
     personalExportDone: "Export personnel téléchargé.", personalDeleteError: "Suppression des données personnelles impossible",
     confirmDeleteAccount: "Cette action désactive le compte local et retire ses appartenances. Continuer ?",
@@ -239,7 +239,7 @@ const translations: Record<Language, Record<string, string>> = {
     deactivate: "Deactivate", complete: "Complete", analyze: "Analyze",
     sessionLoading: "Loading session…", sessionError: "Unable to retrieve the session.",
     organizationLoadError: "Unable to load the organization.", noOrganization: "No organization is associated with this account.",
-    dataLoadError: "Unable to load data.", assistantUnavailable: "Assistant unavailable",
+    dataLoadError: "Unable to load data.", retry: "Retry", assistantUnavailable: "Assistant unavailable",
     exportUnavailable: "Export unavailable.", personalExportError: "Unable to export personal data",
     personalExportDone: "Personal export downloaded.", personalDeleteError: "Unable to delete personal data",
     confirmDeleteAccount: "This action disables the local account and removes its memberships. Continue?",
@@ -564,6 +564,7 @@ export function App() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [dashboardReloadKey, setDashboardReloadKey] = useState(0);
   const [sessionFailed, setSessionFailed] = useState(false);
   const [assistantQuestion, setAssistantQuestion] = useState("Comment réduire mes dépenses immobilières ?");
   const [assistantResponse, setAssistantResponse] = useState<AssistantResponse | null>(null);
@@ -850,7 +851,7 @@ export function App() {
       if (failedLabels.length > 0) setError(`Chargement partiel : ${failedLabels.join(", ")} indisponible(s). Les autres données restent accessibles.`);
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [brand, currency, token, organizationId, organizationResolved, organizations, resolvedOrganizationId]);
+  }, [brand, currency, token, organizationId, organizationResolved, organizations, resolvedOrganizationId, dashboardReloadKey]);
 
   useEffect(() => {
     if (!token || !organizationId || !organizationResolved || resolvedOrganizationId !== organizationId) return;
@@ -1875,8 +1876,8 @@ export function App() {
             </div>
           </div>
 
-          {error && <div className="notice error" role="alert"><span>{error}</span><button className="notice-close" aria-label="Fermer" onClick={() => setError("")}>×</button></div>}
-          {message && <div className="notice" role="status"><span>{message}</span><button className="notice-close" aria-label="Fermer" onClick={() => setMessage("")}>×</button></div>}
+          {error && <div className="notice error" role="alert" aria-live="assertive"><span>{error}</span>{error.startsWith("Chargement partiel :") && <button className="secondary-button" onClick={() => setDashboardReloadKey(value => value + 1)}>{t("retry")}</button>}<button className="notice-close" aria-label="Fermer" onClick={() => setError("")}>×</button></div>}
+          {message && <div className="notice" role="status" aria-live="polite"><span>{message}</span><button className="notice-close" aria-label="Fermer" onClick={() => setMessage("")}>×</button></div>}
           {section === "dashboard" && <div className="metrics dashboard-kpis">
             <Metric label={t("properties")} value={summary?.property_count ?? "—"} note={t("recordedProperties")} icon="⌂" />
             <Metric label={t("totalSurface")} value={summary ? `${summary.total_surface_m2.toLocaleString("fr-FR")} m²` : "—"} note={t("declaredSurface")} icon="▦" />
