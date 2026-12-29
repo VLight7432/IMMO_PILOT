@@ -1,8 +1,16 @@
-export const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8001";
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+
+export const API_CONFIGURATION_ERROR = import.meta.env.PROD && !configuredApiUrl
+  ? "Configuration API manquante : VITE_API_URL doit être définie pour cet environnement."
+  : "";
+export const API_BASE_URL = configuredApiUrl || "http://localhost:8001";
 
 export type ApiRequestInit = RequestInit & { timeoutMs?: number };
 
 export async function apiFetch(path: string, init?: ApiRequestInit): Promise<Response> {
+  if (API_CONFIGURATION_ERROR) {
+    throw new Error(API_CONFIGURATION_ERROR);
+  }
   const url = path.startsWith("http://") || path.startsWith("https://")
     ? path
     : `${API_BASE_URL}${path}`;

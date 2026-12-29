@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import type { FormEvent } from "react";
-import { API_BASE_URL, apiFetch, bearerHeaders } from "./api/client";
+import { API_BASE_URL, API_CONFIGURATION_ERROR, apiFetch, bearerHeaders } from "./api/client";
 import ErrorBoundary from "./ErrorBoundary";
 import { supabase, supabaseAuthConfigured } from "./lib/supabase";
 import Navigation, { getActiveNavigationLabel, getNavigationGroups } from "./app/Navigation";
@@ -570,6 +570,10 @@ export function App() {
   const isAuthenticated = Boolean(authUser);
 
   useEffect(() => {
+    if (API_CONFIGURATION_ERROR) setError(API_CONFIGURATION_ERROR);
+  }, []);
+
+  useEffect(() => {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     if (hash.get("error_code") === "otp_expired") {
       setError(t("expiredEmailLink"));
@@ -755,6 +759,17 @@ export function App() {
       }
       return response.json() as Promise<T>;
     };
+    setSummary(null);
+    setHomeBudget(null);
+    setEnergySummary([]);
+    setExpenseForecast(null);
+    setExecutiveReport(null);
+    setBenchmark(null);
+    setSiteDashboard([]);
+    setProperties([]);
+    setContracts([]);
+    setRecommendations([]);
+    setAlerts([]);
     setLoading(true);
     setError("");
     const requests = [
@@ -823,6 +838,21 @@ export function App() {
   useEffect(() => {
     if (!token || !organizationId || !organizationResolved || resolvedOrganizationId !== organizationId) return;
     if (section === "dashboard") return;
+    setMaintenance([]);
+    setExpenses([]);
+    setSites([]);
+    setMembers([]);
+    setDocuments([]);
+    setSubscription(null);
+    setStripePlans([]);
+    if (brand === "HOME") {
+      setLoans([]);
+      setLeases([]);
+    }
+    if (brand === "BUSINESS") {
+      setBusinessCosts([]);
+      setBusinessCostSummary(null);
+    }
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
     const requests: Array<Promise<unknown>> = [
       apiFetch("/api/v1/maintenance", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("maintenance"))),
