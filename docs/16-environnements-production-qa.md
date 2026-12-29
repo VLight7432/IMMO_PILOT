@@ -36,6 +36,11 @@ SUPABASE_SERVICE_ROLE_KEY=<qa-service-role-key>
 SUPABASE_DB_URL=<qa-database-connection>
 ```
 
+Pour l’API serverless Vercel, utiliser la connexion Supavisor Transaction sur
+le port `6543`. Le pooler Session (`5432`) est réservé aux processus
+persistants et peut atteindre rapidement sa limite de clients avec plusieurs
+instances serverless.
+
 Ne jamais publier les clés `SUPABASE_SERVICE_ROLE_KEY` ou de base de données
 dans le frontend.
 
