@@ -875,57 +875,83 @@ export function App() {
       setBusinessCosts([]);
       setBusinessCostSummary(null);
     }
+    let active = true;
+    const controller = new AbortController();
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
-    const requests: Array<Promise<unknown>> = [
-      apiFetch("/api/v1/maintenance", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("maintenance"))),
-      apiFetch("/api/v1/expenses", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("expenses"))),
-      apiFetch(`/api/v1/organizations/${organizationId}/sites`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("sites"))),
-      apiFetch(`/api/v1/organizations/${organizationId}/members`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("members"))),
-      apiFetch("/api/v1/documents", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("documents"))),
-      apiFetch("/api/v1/subscriptions/current", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("subscription"))),
-      apiFetch("/api/v1/billing/plans", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("plans"))),
-    ];
-    if (brand === "HOME") {
-      requests.push(
-        apiFetch("/api/v1/home/loans", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("loans"))),
-        apiFetch("/api/v1/home/leases", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("leases"))),
-      );
+    const requests: Array<[string, Promise<unknown>]> = [];
+    const addRequest = (key: string, path: string) => {
+      requests.push([
+        key,
+        apiFetch(path, { headers, signal: controller.signal }).then(response => (
+          response.ok ? response.json() : Promise.reject(new Error(key))
+        )),
+      ]);
+    };
+    switch (section) {
+      case "maintenance":
+        addRequest("maintenance", "/api/v1/maintenance");
+        break;
+      case "expenses":
+        addRequest("expenses", "/api/v1/expenses");
+        break;
+      case "sites":
+        addRequest("sites", `/api/v1/organizations/${organizationId}/sites`);
+        break;
+      case "members":
+        addRequest("members", `/api/v1/organizations/${organizationId}/members`);
+        break;
+      case "documents":
+        addRequest("documents", "/api/v1/documents");
+        break;
+      case "subscription":
+      case "settings":
+        addRequest("subscription", "/api/v1/subscriptions/current");
+        addRequest("plans", "/api/v1/billing/plans");
+        break;
+      case "loans":
+        if (brand === "HOME") addRequest("loans", "/api/v1/home/loans");
+        break;
+      case "leases":
+        if (brand === "HOME") addRequest("leases", "/api/v1/home/leases");
+        break;
+      case "business-costs":
+        if (brand === "BUSINESS") {
+          addRequest("business-costs", "/api/v1/business/costs");
+          addRequest("business-cost-summary", `/api/v1/business/costs/summary?currency=${currency}`);
+        }
+        break;
+      default:
+        break;
     }
-    if (brand === "BUSINESS") {
-      requests.push(
-        apiFetch("/api/v1/business/costs", { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("business-costs"))),
-        apiFetch(`/api/v1/business/costs/summary?currency=${currency}`, { headers }).then(response => response.ok ? response.json() : Promise.reject(new Error("business-cost-summary"))),
-      );
-    }
-    Promise.allSettled(requests).then(results => {
-      const value = <T,>(index: number) => results[index]?.status === "fulfilled" ? results[index].value as T : undefined;
-      const maintenance = value<Maintenance[]>(0);
-      const expenses = value<Expense[]>(1);
-      const sites = value<Site[]>(2);
-      const members = value<Member[]>(3);
-      const documents = value<DocumentItem[]>(4);
-      const subscription = value<Subscription>(5);
-      const plans = value<StripePlan[]>(6);
-      if (maintenance) setMaintenance(maintenance);
-      if (expenses) setExpenses(expenses);
-      if (sites) setSites(sites);
-      if (members) setMembers(members);
-      if (documents) setDocuments(documents);
-      if (subscription) setSubscription(subscription);
-      if (plans) setStripePlans(plans);
-      if (brand === "HOME") {
-        const loans = value<Loan[]>(7);
-        const leases = value<Lease[]>(8);
-        if (loans) setLoans(loans);
-        if (leases) setLeases(leases);
-      }
-      if (brand === "BUSINESS") {
-        const businessCosts = value<BusinessCost[]>(7);
-        const businessCostSummary = value<BusinessCostSummary>(8);
-        if (businessCosts) setBusinessCosts(businessCosts);
-        if (businessCostSummary) setBusinessCostSummary(businessCostSummary);
-      }
+    Promise.allSettled(requests.map(([, request]) => request)).then(results => {
+      if (!active) return;
+      const failedLabels: string[] = [];
+      results.forEach((result, index) => {
+        const [key] = requests[index];
+        if (result.status === "rejected") {
+          failedLabels.push(key);
+          return;
+        }
+        switch (key) {
+          case "maintenance": setMaintenance(result.value as Maintenance[]); break;
+          case "expenses": setExpenses(result.value as Expense[]); break;
+          case "sites": setSites(result.value as Site[]); break;
+          case "members": setMembers(result.value as Member[]); break;
+          case "documents": setDocuments(result.value as DocumentItem[]); break;
+          case "subscription": setSubscription(result.value as Subscription); break;
+          case "plans": setStripePlans(result.value as StripePlan[]); break;
+          case "loans": setLoans(result.value as Loan[]); break;
+          case "leases": setLeases(result.value as Lease[]); break;
+          case "business-costs": setBusinessCosts(result.value as BusinessCost[]); break;
+          case "business-cost-summary": setBusinessCostSummary(result.value as BusinessCostSummary); break;
+        }
+      });
+      if (failedLabels.length > 0) setError(`Chargement partiel : ${failedLabels.join(", ")} indisponible(s).`);
     });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [brand, currency, organizationId, organizationResolved, resolvedOrganizationId, section, token]);
 
   useEffect(() => {
