@@ -135,6 +135,7 @@ const translations: Record<Language, Record<string, string>> = {
     signupBrand: "Type d’espace", signupBrandHome: "Propriétaire (HOME)", signupBrandBusiness: "Équipe immobilière (BUSINESS)",
     invalidCredentials: "Identifiants invalides ou compte non confirmé pour cet environnement.",
     emailNotConfirmed: "Confirmez l’adresse e-mail du compte QA avant de vous connecter.",
+    expiredEmailLink: "Ce lien e-mail a expiré ou a déjà été utilisé. Demandez un nouveau lien de confirmation.",
     createDemo: "Créez un compte et une organisation de démonstration.", signIn: "Se connecter",
     createAccount: "Créer le compte",     alreadyAccount: "J’ai déjà un compte", askAssistant: "Question à l’assistant",
     comparators: "Comparateurs", scenario: "Simulateur", publicTagline: "Piloter le patrimoine public.", publicDescription: "Inventaire, dépenses et optimisation des bâtiments publics.",
@@ -224,6 +225,7 @@ const translations: Record<Language, Record<string, string>> = {
     signupBrand: "Space type", signupBrandHome: "Owner (HOME)", signupBrandBusiness: "Real-estate team (BUSINESS)",
     invalidCredentials: "Invalid credentials or account not confirmed for this environment.",
     emailNotConfirmed: "Confirm the QA account email address before signing in.",
+    expiredEmailLink: "This email link has expired or was already used. Request a new confirmation link.",
     createAccount: "Create account", alreadyAccount: "I already have an account", askAssistant: "Ask the assistant",
     comparators: "Comparators", scenario: "Scenario planner", publicTagline: "Manage public property.", publicDescription: "Inventory, expenses and optimization of public buildings.",
     propertySection: "Properties", newProperty: "New property", map: "Map", expensesSection: "New expense",
@@ -566,6 +568,14 @@ export function App() {
   const t = (key: string) => (translations[language][key] || translations.en[key] || key);
 
   const isAuthenticated = Boolean(authUser);
+
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    if (hash.get("error_code") === "otp_expired") {
+      setError(t("expiredEmailLink"));
+      window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
+    }
+  }, []);
 
   async function apiError(response: Response, fallback: string) {
     const requestId = response.headers.get("X-Request-ID");
