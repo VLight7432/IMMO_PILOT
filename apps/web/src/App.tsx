@@ -502,7 +502,9 @@ export function App() {
   const [recommendationStatusFilter, setRecommendationStatusFilter] = useState("active");
   const [recommendationConfidenceFilter, setRecommendationConfidenceFilter] = useState("all");
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [section, setSection] = useState("dashboard");
+  const [section, setSection] = useState(() => (
+    new URLSearchParams(window.location.search).get("section") || "dashboard"
+  ));
   const [newProperty, setNewProperty] = useState({ name: "", city: "", surface_m2: "", property_type: "Bureau" });
   const [editingProperty, setEditingProperty] = useState<PropertyEditForm | null>(null);
   const [editingPropertyId, setEditingPropertyId] = useState<number | null>(null);
@@ -568,6 +570,21 @@ export function App() {
   const t = (key: string) => (translations[language][key] || translations.en[key] || key);
 
   const isAuthenticated = Boolean(authUser);
+
+  const navigateToSection = (nextSection: string, replace = false) => {
+    setSection(nextSection);
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", nextSection);
+    window.history[replace ? "replaceState" : "pushState"]({}, "", `${url.pathname}${url.search}${url.hash}`);
+  };
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setSection(new URLSearchParams(window.location.search).get("section") || "dashboard");
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   useEffect(() => {
     if (API_CONFIGURATION_ERROR) setError(API_CONFIGURATION_ERROR);
@@ -1039,7 +1056,7 @@ export function App() {
     if (brand === "AGENCY") {
       ["agency", "agency-mandates", "agency-tasks"].forEach(item => availableSections.add(item));
     }
-    if (!availableSections.has(section)) setSection("dashboard");
+    if (!availableSections.has(section)) navigateToSection("dashboard", true);
   }, [brand, section]);
 
   async function startOAuth(provider: "google" | "azure") {
@@ -1152,7 +1169,7 @@ export function App() {
     if (!response.ok) { setMessage(t("createPropertyError")); return; }
     setNewProperty({ name: "", city: "", surface_m2: "", property_type: "Bureau" });
     setMessage(t("propertyAdded"));
-    setSection("properties");
+    navigateToSection("properties");
   }
 
   function openPropertyEditor(property: Property) {
@@ -1228,7 +1245,7 @@ export function App() {
     setExpenses(items => [created, ...items]);
     setNewExpense({ property_id: "", category: "Énergie", amount: "", amount_excl_tax: "", expense_date: new Date().toISOString().slice(0, 10), payment_date: "", status: "planned" });
     setMessage(t("expenseSaved"));
-    setSection("expenses");
+    navigateToSection("expenses");
   }
 
   async function addContract(event: FormEvent) {
@@ -1314,7 +1331,7 @@ export function App() {
       body: JSON.stringify(newSite)
     });
     if (!response.ok) { setMessage(await apiError(response, t("createSiteError"))); return; }
-    setSites([...sites, await response.json() as Site].sort((a, b) => a.name.localeCompare(b.name))); setNewSite({ name: "", code: "", site_type: "site" }); setSection("sites");
+    setSites([...sites, await response.json() as Site].sort((a, b) => a.name.localeCompare(b.name))); setNewSite({ name: "", code: "", site_type: "site" }); navigateToSection("sites");
   }
 
   async function updateSite(event: FormEvent) {
@@ -1339,7 +1356,7 @@ export function App() {
       body: JSON.stringify(newMember)
     });
     if (!response.ok) { setMessage((await response.json()).detail || t("addMemberError")); return; }
-    setMembers([...members, await response.json() as Member]); setNewMember({ email: "", role: "collaborateur" }); setSection("members");
+    setMembers([...members, await response.json() as Member]); setNewMember({ email: "", role: "collaborateur" }); navigateToSection("members");
   }
 
   async function addMaintenance(event: FormEvent) {
@@ -1349,7 +1366,7 @@ export function App() {
       body: JSON.stringify({ ...newMaintenance, property_id: Number(newMaintenance.property_id), assigned_user_id: newMaintenance.assigned_user_id ? Number(newMaintenance.assigned_user_id) : null, estimated_cost: Number(newMaintenance.estimated_cost) || 0, due_date: newMaintenance.due_date || null })
     });
     if (!response.ok) { setMessage(t("createMaintenanceError")); return; }
-    setMaintenance([...maintenance, await response.json() as Maintenance]); setNewMaintenance({ property_id: "", assigned_user_id: "", title: "", due_date: "", estimated_cost: "" }); setSection("maintenance");
+    setMaintenance([...maintenance, await response.json() as Maintenance]); setNewMaintenance({ property_id: "", assigned_user_id: "", title: "", due_date: "", estimated_cost: "" }); navigateToSection("maintenance");
   }
 
   async function addStakeholderInteraction(event: FormEvent) {
@@ -1383,7 +1400,7 @@ export function App() {
       body: JSON.stringify({ ...newLoan, property_id: Number(newLoan.property_id), principal, outstanding_principal: Number(newLoan.outstanding_principal) || principal, monthly_payment: Number(newLoan.monthly_payment) || 0, next_payment_date: newLoan.next_payment_date || null })
     });
     if (!response.ok) { setMessage(t("saveLoanError")); return; }
-    setLoans([...loans, await response.json() as Loan]); setNewLoan({ property_id: "", name: "", lender: "", principal: "", outstanding_principal: "", monthly_payment: "", next_payment_date: "" }); setSection("loans");
+    setLoans([...loans, await response.json() as Loan]); setNewLoan({ property_id: "", name: "", lender: "", principal: "", outstanding_principal: "", monthly_payment: "", next_payment_date: "" }); navigateToSection("loans");
   }
 
   async function addBusinessCost(event: FormEvent) {
@@ -1522,7 +1539,7 @@ export function App() {
     if (documentUploadProperty) query.set("property_id", documentUploadProperty);
     const response = await apiFetch(`/api/v1/documents?${query.toString()}`, { method: "POST", headers: bearerHeaders(token, organizationId), body });
     if (!response.ok) { setMessage(await apiError(response, t("uploadDocumentError"))); return; }
-    setDocuments([await response.json() as DocumentItem, ...documents]); setDocumentUploadProperty(""); setSection("documents");
+    setDocuments([await response.json() as DocumentItem, ...documents]); setDocumentUploadProperty(""); navigateToSection("documents");
   }
 
   async function importData(event: FormEvent<HTMLFormElement>) {
@@ -1542,7 +1559,7 @@ export function App() {
     const result = await response.json() as ImportResult;
     setImportResult(result);
     setMessage(result.ocr_required ? t("ocrRequired") : `${result.preview ? "Prévisualisation : " : ""}${result.imported_rows} ${t("importSummary")} ${result.rejected_rows} ${t("importSummary")}`);
-    setSection("documents");
+    navigateToSection("documents");
   }
 
   async function compareScenarios(event: FormEvent) {
@@ -1804,7 +1821,7 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <Navigation brand={brand} section={section} portalOverview={Boolean(portalOverview)} t={t} onNavigate={setSection} />
+      <Navigation brand={brand} section={section} portalOverview={Boolean(portalOverview)} t={t} onNavigate={navigateToSection} />
 
       <main className="main">
         <header className="topbar">
@@ -1851,10 +1868,10 @@ export function App() {
           <div className="portfolio-toolbar">
             <div className="portfolio-context"><span className="context-icon">⌂</span><span><strong>{t("portfolio")}</strong><br />{t("portfolioHelp")}</span></div>
             <div className="quick-actions">
-              <button className="secondary-button" onClick={() => setSection("new-property")}>+ {t("addProperty")}</button>
-              <button className="secondary-button" onClick={() => setSection("documents")}>{t("importData")}</button>
-              <button className="secondary-button" onClick={() => setSection("map")}>{t("viewMap")}</button>
-              <button className="secondary-button" onClick={() => setSection("subscription")}>Voir les offres</button>
+              <button className="secondary-button" onClick={() => navigateToSection("new-property")}>+ {t("addProperty")}</button>
+              <button className="secondary-button" onClick={() => navigateToSection("documents")}>{t("importData")}</button>
+              <button className="secondary-button" onClick={() => navigateToSection("map")}>{t("viewMap")}</button>
+              <button className="secondary-button" onClick={() => navigateToSection("subscription")}>Voir les offres</button>
             </div>
           </div>
 
@@ -1896,9 +1913,9 @@ export function App() {
           </div>}
 
           {section === "properties" && <section className="panel standalone-panel">
-            <div className="panel-head"><div><span className="eyebrow">{t("propertySection")}</span><h3>{t("propertySection")}</h3></div><span className="count">{filteredProperties.length}/{properties.length} {propertyCountLabel}</span><button className="primary-button" onClick={() => setSection("new-property")}>{t("addProperty")}</button></div>
+            <div className="panel-head"><div><span className="eyebrow">{t("propertySection")}</span><h3>{t("propertySection")}</h3></div><span className="count">{filteredProperties.length}/{properties.length} {propertyCountLabel}</span><button className="primary-button" onClick={() => navigateToSection("new-property")}>{t("addProperty")}</button></div>
             <div className="property-filters"><input placeholder="Rechercher un bien, une ville…" value={propertySearch} onChange={event => setPropertySearch(event.target.value)} /><select value={propertyTypeFilter} onChange={event => setPropertyTypeFilter(event.target.value)}><option value="all">Tous les types</option>{propertyTypes.map(type => <option key={type} value={type}>{type}</option>)}</select><select value={propertyStatusFilter} onChange={event => setPropertyStatusFilter(event.target.value)}><option value="all">Tous les statuts</option><option value="occupied">Occupé</option><option value="vacant">Vacant</option><option value="archived">Archivé</option></select></div>
-            <div className="asset-grid">{filteredProperties.map(p => <article className="asset-card" key={p.id}><img className="asset-photo" src={assetUrl(p.property_type.toLowerCase().includes("logement") ? "offer-home.jpg" : brand === "PUBLIC" ? "offer-public.jpg" : "offer-business.jpg")} alt="" loading="lazy" /><div className="asset-card-top"><div className="property-icon">⌂</div><span className={`status-badge ${p.status.toLowerCase() === "vacant" ? "vacant" : p.status.toLowerCase() === "archived" ? "archived" : ""}`}>{p.status}</span></div><h4>{p.name}</h4><p>{p.property_type} · {[p.address, p.city].filter(Boolean).join(", ") || "Adresse non renseignée"}</p><div className="asset-card-meta"><span><strong>{p.surface_m2.toLocaleString("fr-FR")}</strong> m²</span><span>{p.estimated_value ? money.format(p.estimated_value) : "Valeur non renseignée"}</span></div><div className="asset-card-actions"><button className="secondary-button" type="button" onClick={() => openPropertyEditor(p)}>Modifier</button><button className="secondary-button" type="button" onClick={() => { setMapPropertyId(p.id); setSection("map"); }}>Carte</button><button className="secondary-button" type="button" onClick={() => setSection("expenses")}>Dépenses</button></div></article>)}</div>
+            <div className="asset-grid">{filteredProperties.map(p => <article className="asset-card" key={p.id}><img className="asset-photo" src={assetUrl(p.property_type.toLowerCase().includes("logement") ? "offer-home.jpg" : brand === "PUBLIC" ? "offer-public.jpg" : "offer-business.jpg")} alt="" loading="lazy" /><div className="asset-card-top"><div className="property-icon">⌂</div><span className={`status-badge ${p.status.toLowerCase() === "vacant" ? "vacant" : p.status.toLowerCase() === "archived" ? "archived" : ""}`}>{p.status}</span></div><h4>{p.name}</h4><p>{p.property_type} · {[p.address, p.city].filter(Boolean).join(", ") || "Adresse non renseignée"}</p><div className="asset-card-meta"><span><strong>{p.surface_m2.toLocaleString("fr-FR")}</strong> m²</span><span>{p.estimated_value ? money.format(p.estimated_value) : "Valeur non renseignée"}</span></div><div className="asset-card-actions"><button className="secondary-button" type="button" onClick={() => openPropertyEditor(p)}>Modifier</button><button className="secondary-button" type="button" onClick={() => { setMapPropertyId(p.id); navigateToSection("map"); }}>Carte</button><button className="secondary-button" type="button" onClick={() => navigateToSection("expenses")}>Dépenses</button></div></article>)}</div>
           </section>}
 
           {section === "map" && <section className="panel standalone-panel">
@@ -2258,11 +2275,11 @@ export function App() {
             <div className="settings-section settings-danger"><div className="settings-section-heading"><div><span className="eyebrow">ZONE SENSIBLE</span><h4>Gestion des données</h4><p>Les actions d’export et de suppression sont définitives ou peuvent contenir des données sensibles.</p></div></div><div className="settings-actions"><button className="secondary-button" onClick={exportPersonalData}>{t("personalData")}</button><button className="secondary-button danger-button" onClick={erasePersonalData}>{t("eraseData")}</button><button className="secondary-button danger-button" onClick={deleteOrganization}>{t("deleteOrganization")}</button></div></div>
           </section>}
 
-          {section === "dashboard" && <><section className="daily-cockpit"><div className="cockpit-head"><div><span className="eyebrow">{copy[brand].name}</span><h3>Votre cockpit quotidien</h3><p>Les prochaines actions utiles pour garder votre patrimoine et votre activité sous contrôle.</p></div><strong>{onboardingProgress}% prêt</strong></div>{readiness && <div className={`readiness-banner ${readiness.overall_ready ? "ready" : "warning"}`}><strong>{readiness.overall_ready ? "Socle opérationnel prêt" : "Configuration à finaliser"}</strong><span>{Object.values(readiness.checks).filter(check => check.ready).length}/{Object.keys(readiness.checks).length} contrôles satisfaits</span><button onClick={() => setSection("settings")}>Voir les contrôles</button></div>}<div className="cockpit-grid"><div className="cockpit-actions">{guidedActions.length === 0 ? <div className="empty"><strong>Tout est sous contrôle</strong><span>Aucune action prioritaire détectée sur votre périmètre.</span></div> : guidedActions.map(action => <button className={`cockpit-action ${action.priority}`} key={`${action.section}-${action.title}`} onClick={() => setSection(action.section)}><span className="cockpit-action-icon">{action.priority === "high" ? "!" : "→"}</span><span><strong>{action.title}</strong><small>{action.detail}</small></span></button>)}</div><div className="cockpit-onboarding"><div className="progress-track"><span style={{ width: `${onboardingProgress}%` }}></span></div>{onboardingSteps.map(step => <button className={`onboarding-step ${step.complete ? "complete" : ""}`} key={step.label} onClick={() => setSection(step.section)}><span>{step.complete ? "✓" : "○"}</span>{step.label}</button>)}</div></div></section><div className="two-col">
+          {section === "dashboard" && <><section className="daily-cockpit"><div className="cockpit-head"><div><span className="eyebrow">{copy[brand].name}</span><h3>Votre cockpit quotidien</h3><p>Les prochaines actions utiles pour garder votre patrimoine et votre activité sous contrôle.</p></div><strong>{onboardingProgress}% prêt</strong></div>{readiness && <div className={`readiness-banner ${readiness.overall_ready ? "ready" : "warning"}`}><strong>{readiness.overall_ready ? "Socle opérationnel prêt" : "Configuration à finaliser"}</strong><span>{Object.values(readiness.checks).filter(check => check.ready).length}/{Object.keys(readiness.checks).length} contrôles satisfaits</span><button onClick={() => navigateToSection("settings")}>Voir les contrôles</button></div>}<div className="cockpit-grid"><div className="cockpit-actions">{guidedActions.length === 0 ? <div className="empty"><strong>Tout est sous contrôle</strong><span>Aucune action prioritaire détectée sur votre périmètre.</span></div> : guidedActions.map(action => <button className={`cockpit-action ${action.priority}`} key={`${action.section}-${action.title}`} onClick={() => navigateToSection(action.section)}><span className="cockpit-action-icon">{action.priority === "high" ? "!" : "→"}</span><span><strong>{action.title}</strong><small>{action.detail}</small></span></button>)}</div><div className="cockpit-onboarding"><div className="progress-track"><span style={{ width: `${onboardingProgress}%` }}></span></div>{onboardingSteps.map(step => <button className={`onboarding-step ${step.complete ? "complete" : ""}`} key={step.label} onClick={() => navigateToSection(step.section)}><span>{step.complete ? "✓" : "○"}</span>{step.label}</button>)}</div></div></section><div className="two-col">
             <section className="panel">
               <div className="panel-head"><div><span className="eyebrow">{t("propertySection")}</span><h3>{t("recentProperties")}</h3></div><span className="count">{properties.length} {propertyCountLabel}</span></div>
               {properties.length === 0 ? (
-                <div className="empty"><div className="empty-icon">⌂</div><strong>{t("noRecordedProperty")}</strong><span>{brand === "HOME" ? "Commencez par renseigner votre logement principal." : t("apiPropertiesHint")}</span><button className="primary-button" type="button" onClick={() => setSection("new-property")}>{t("addFirstPropertyAction")}</button></div>
+                <div className="empty"><div className="empty-icon">⌂</div><strong>{t("noRecordedProperty")}</strong><span>{brand === "HOME" ? "Commencez par renseigner votre logement principal." : t("apiPropertiesHint")}</span><button className="primary-button" type="button" onClick={() => navigateToSection("new-property")}>{t("addFirstPropertyAction")}</button></div>
               ) : (
                 <div className="property-list">{properties.slice(0, 6).map(p =>
                   <div className="property-row" key={p.id}>
