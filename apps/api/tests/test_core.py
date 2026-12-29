@@ -57,6 +57,19 @@ def test_health_exposes_request_id(client: TestClient):
     assert len(generated) == 36
 
 
+def test_qa_frontend_origin_is_allowed(client: TestClient):
+    response = client.get(
+        "/health",
+        headers={"Origin": "https://immo-pilot-qa-web.vercel.app"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Access-Control-Allow-Origin"] == (
+        "https://immo-pilot-qa-web.vercel.app"
+    )
+    assert response.headers["Access-Control-Allow-Credentials"] == "true"
+
+
 def test_readiness_checks_database(client: TestClient):
     response = client.get("/ready")
 

@@ -6,7 +6,11 @@ class Settings(BaseSettings):
     property_completeness_enabled: bool = False
     database_url: str = "sqlite:///./immopilot.db"
     use_remote_database: bool = False
-    cors_origins: str = "http://localhost:5173,https://vlight7432.github.io"
+    cors_origins: str = (
+        "http://localhost:5173,"
+        "https://vlight7432.github.io,"
+        "https://immo-pilot-qa-web.vercel.app"
+    )
     auth0_domain: str = ""
     supabase_url: str = ""
     supabase_publishable_key: str = ""
