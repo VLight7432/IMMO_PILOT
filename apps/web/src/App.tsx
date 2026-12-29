@@ -767,9 +767,10 @@ export function App() {
     const selectedOrganization = organizations.find(item => String(item.id) === organizationId);
     if (!selectedOrganization || selectedOrganization.brand !== brand) return;
     let active = true;
+    const controller = new AbortController();
     const headers = { Authorization: `Bearer ${token}`, "X-Organization-ID": organizationId };
     const fetchJSON = async <T,>(url: string): Promise<T> => {
-      const response = await apiFetch(url, { headers });
+      const response = await apiFetch(url, { headers, signal: controller.signal });
       if (response.status === 401) throw new Error("SESSION_EXPIRED");
       if (!response.ok) {
         const detail = await apiError(response, t("dataLoadError"));
@@ -850,7 +851,10 @@ export function App() {
         .filter((label): label is string => Boolean(label));
       if (failedLabels.length > 0) setError(`Chargement partiel : ${failedLabels.join(", ")} indisponible(s). Les autres données restent accessibles.`);
     }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [brand, currency, token, organizationId, organizationResolved, organizations, resolvedOrganizationId, dashboardReloadKey]);
 
   useEffect(() => {
