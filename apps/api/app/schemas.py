@@ -821,6 +821,15 @@ class DocumentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PropertyDossierRead(BaseModel):
+    property: PropertyRead
+    completeness: PropertyCompletenessRead
+    contracts: list[ContractRead]
+    documents: list[DocumentRead]
+    expenses: list[ExpenseRead]
+    maintenance: list[MaintenanceRead]
+
+
 class AuditLogRead(BaseModel):
     id: int
     organization_id: int | None

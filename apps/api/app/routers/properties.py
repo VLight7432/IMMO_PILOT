@@ -9,8 +9,19 @@ from ..database import get_db
 from ..audit import record_audit
 from ..entitlements import enforce_property_limit
 from ..domain_events import record_domain_event
-from ..models import Property, Site
-from ..schemas import PropertyCreate, PropertyRead, PropertyUpdate, PropertyCompletenessRead, BRANDS
+from ..models import Contract, Document, Expense, MaintenanceWorkOrder, Property, Site
+from ..schemas import (
+    BRANDS,
+    ContractRead,
+    DocumentRead,
+    ExpenseRead,
+    MaintenanceRead,
+    PropertyCompletenessRead,
+    PropertyCreate,
+    PropertyDossierRead,
+    PropertyRead,
+    PropertyUpdate,
+)
 from ..property_completeness import compute_property_completeness
 from ..tenancy import TenantContext, get_tenant_context, require_roles, site_scope
 from ..config import settings
@@ -131,6 +142,45 @@ def get_property_completeness(
     if not item:
         raise HTTPException(404, "Bien immobilier introuvable.")
     return compute_property_completeness(item)
+
+
+@router.get("/{property_id}/dossier", response_model=PropertyDossierRead)
+def get_property_dossier(
+    property_id: int,
+    context: TenantContext = Depends(get_tenant_context),
+    db: Session = Depends(get_db),
+):
+    item = db.query(Property).filter(
+        Property.id == property_id,
+        Property.organization_id == context.organization_id,
+        Property.archived.is_(False),
+        site_scope(context, Property.site_id),
+    ).first()
+    if not item:
+        raise HTTPException(404, "Bien immobilier introuvable.")
+
+    return {
+        "property": item,
+        "completeness": compute_property_completeness(item),
+        "contracts": db.query(Contract).filter(
+            Contract.property_id == property_id,
+            Contract.organization_id == context.organization_id,
+        ).order_by(Contract.end_date.asc().nullslast()).all(),
+        "documents": db.query(Document).filter(
+            Document.property_id == property_id,
+            Document.organization_id == context.organization_id,
+            Document.deleted_at.is_(None),
+        ).order_by(Document.created_at.desc()).all(),
+        "expenses": db.query(Expense).filter(
+            Expense.property_id == property_id,
+            Expense.organization_id == context.organization_id,
+        ).order_by(Expense.expense_date.desc()).all(),
+        "maintenance": db.query(MaintenanceWorkOrder).filter(
+            MaintenanceWorkOrder.property_id == property_id,
+            MaintenanceWorkOrder.organization_id == context.organization_id,
+        ).order_by(MaintenanceWorkOrder.created_at.desc()).all(),
+    }
+
 
 @router.post("", response_model=PropertyRead, status_code=201)
 def create_property(

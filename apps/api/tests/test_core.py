@@ -77,6 +77,25 @@ def test_readiness_checks_database(client: TestClient):
     assert response.json()["status"] == "ready"
 
 
+def test_property_dossier_centralizes_related_records(client: TestClient):
+    _, organization, headers = _account(client, "dossier@example.invalid")
+    property_response = client.post("/api/v1/properties", headers=headers, json={
+        "name": "Dossier central",
+        "brand": "BUSINESS",
+        "surface_m2": 120,
+    })
+    assert property_response.status_code == 201
+    property_id = property_response.json()["id"]
+
+    dossier = client.get(f"/api/v1/properties/{property_id}/dossier", headers=headers)
+
+    assert dossier.status_code == 200
+    payload = dossier.json()
+    assert payload["property"]["id"] == property_id
+    assert set(payload) == {"property", "completeness", "contracts", "documents", "expenses", "maintenance"}
+    assert payload["contracts"] == []
+
+
 def test_password_hash_is_not_reversible():
     encoded = hash_password("correct horse battery staple")
     assert encoded != "correct horse battery staple"

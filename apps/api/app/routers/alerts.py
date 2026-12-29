@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Contract, Property
+from ..models import Contract, Document, Property
 from ..schemas import AlertRead
 from ..tenancy import TenantContext, get_tenant_context
 
@@ -20,6 +20,7 @@ def list_alerts(
     db: Session = Depends(get_db),
 ):
     expiry_date = date.today() + timedelta(days=days)
+    today = date.today()
     contracts = db.query(Contract).join(Property).filter(
         Contract.organization_id == context.organization_id,
         Property.organization_id == context.organization_id,
@@ -28,7 +29,7 @@ def list_alerts(
         Contract.end_date.is_not(None),
         Contract.end_date <= expiry_date,
     ).order_by(Contract.end_date.asc()).offset(offset).limit(page_limit).all()
-    return [
+    alerts = [
         AlertRead(
             kind="contract_expiry",
             title="Échéance contractuelle proche",
@@ -40,3 +41,24 @@ def list_alerts(
         )
         for contract in contracts
     ]
+    documents = db.query(Document).join(Property, Document.property_id == Property.id).filter(
+        Document.organization_id == context.organization_id,
+        Property.organization_id == context.organization_id,
+        Property.archived.is_(False),
+        Document.deleted_at.is_(None),
+        Document.retention_until.is_not(None),
+        Document.retention_until <= expiry_date,
+    ).order_by(Document.retention_until.asc()).all()
+    alerts.extend(
+        AlertRead(
+            kind="document_retention",
+            title="Rétention documentaire à vérifier",
+            severity="warning" if document.retention_until >= today else "critical",
+            property_id=document.property_id,
+            due_date=document.retention_until,
+            message=f"Le document {document.filename} atteint sa date de rétention le {document.retention_until.isoformat()}.",
+        )
+        for document in documents
+    )
+    alerts.sort(key=lambda alert: alert.due_date or expiry_date)
+    return alerts[offset:offset + page_limit]
